@@ -19,7 +19,7 @@ public class CatalogoDAO {
             SELECT id_categoria AS "idCategoria", nombre, descripcion, activa FROM categorias""";
 
     public List<Map<String, Object>> categorias(String busqueda) throws SQLException {
-        return Jdbc.consultar(CATEGORIA + " WHERE LOWER(nombre) LIKE LOWER(?) ORDER BY nombre", filtro(busqueda));
+        return Jdbc.consultar(CATEGORIA + " WHERE activa = true AND LOWER(nombre) LIKE LOWER(?) ORDER BY nombre", filtro(busqueda));
     }
 
     public Map<String, Object> categoria(int id) throws SQLException {
@@ -46,7 +46,7 @@ public class CatalogoDAO {
             SELECT id_metodo AS "idMetodo", nombre, tipo, requiere_folio AS "requiereFolio", activo FROM metodos_pago""";
 
     public List<Map<String, Object>> metodosPago(String busqueda) throws SQLException {
-        return Jdbc.consultar(METODO + " WHERE LOWER(nombre) LIKE LOWER(?) ORDER BY nombre", filtro(busqueda));
+        return Jdbc.consultar(METODO + " WHERE activo = true AND LOWER(nombre) LIKE LOWER(?) ORDER BY nombre", filtro(busqueda));
     }
 
     public Map<String, Object> metodoPago(int id) throws SQLException {
@@ -77,7 +77,7 @@ public class CatalogoDAO {
             FROM proveedores""";
 
     public List<Map<String, Object>> proveedores(String busqueda) throws SQLException {
-        return CifradoDatos.proveedores(Jdbc.consultar(PROVEEDOR), busqueda);
+        return CifradoDatos.proveedores(Jdbc.consultar(PROVEEDOR + " WHERE activo = true"), busqueda);
     }
 
     public Map<String, Object> proveedor(int id) throws SQLException {
@@ -114,7 +114,7 @@ public class CatalogoDAO {
 
     public List<Map<String, Object>> servicios(String busqueda) throws SQLException {
         return Jdbc.consultar(SERVICIO
-                + " WHERE LOWER(tipo_servicio) LIKE LOWER(?) ORDER BY tipo_servicio, color, tamano, doble_cara",
+                + " WHERE activo = true AND LOWER(tipo_servicio) LIKE LOWER(?) ORDER BY tipo_servicio, color, tamano, doble_cara",
                 filtro(busqueda));
     }
 

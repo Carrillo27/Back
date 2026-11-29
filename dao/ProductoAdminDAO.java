@@ -7,7 +7,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 
-/** Alta y mantenimiento de productos (incluye inactivos) para la pantalla de administración. */
+/** Alta y mantenimiento de productos activos para la pantalla de administración. */
 public class ProductoAdminDAO {
     private static final String PRODUCTO = """
             SELECT p.id_producto AS "idProducto", p.codigo_barras AS "codigoBarras", p.nombre,
@@ -28,6 +28,7 @@ public class ProductoAdminDAO {
         String f = "%" + (busqueda == null ? "" : busqueda.trim()) + "%";
         return Jdbc.consultar(PRODUCTO + " " + """
                  WHERE (LOWER(p.nombre) LIKE LOWER(?) OR p.codigo_barras LIKE ?)
+                   AND p.activo = true
                    AND (CAST(? AS INTEGER) IS NULL OR p.id_categoria = CAST(? AS INTEGER))
                  ORDER BY p.nombre""", sucursal, f, f, categoria, categoria);
     }
