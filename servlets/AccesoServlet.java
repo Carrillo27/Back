@@ -53,9 +53,35 @@ public class AccesoServlet extends JsonServlet {
             throw new ApiException(HttpServletResponse.SC_UNAUTHORIZED, "Usuario o contraseña incorrectos.");
         }
         if (request.getSession(false) != null) request.getSession(false).invalidate();
-        request.getSession(true).setAttribute(SesionServlet.USUARIO, usuario);
+        var sesion = request.getSession(true);
+        sesion.setAttribute(SesionServlet.USUARIO, usuario);
         request.changeSessionId();
+        asegurarCookieAlojada(request, response, sesion.getId());
         ok(response, usuario);
+    }
+
+    /**
+     * GlassFish 8 genera la cookie de sesión, pero no conserva SameSite desde
+     * SessionCookieConfig. En producción la API vive en Render y el frontend
+     * en Cloudflare, por lo que el navegador exige SameSite=None junto con
+     * Secure para enviar la sesión entre ambos orígenes.
+     */
+    private static void asegurarCookieAlojada(HttpServletRequest request,
+            HttpServletResponse response, String idSesion) {
+        if (!cookieSegura()) return;
+        String ruta = request.getContextPath();
+        if (ruta == null || ruta.isBlank()) ruta = "/";
+        response.setHeader("Set-Cookie", "PAPELERIA2SESSION=" + idSesion
+                + "; Path=" + ruta + "; Secure; HttpOnly; SameSite=None");
+    }
+
+    private static boolean cookieSegura() {
+        String configurada = System.getenv("PAPELERIA_COOKIE_SECURE");
+        if (configurada != null && !configurada.isBlank()) {
+            return Boolean.parseBoolean(configurada);
+        }
+        String origenes = System.getenv("PAPELERIA_FRONTEND_ORIGINS");
+        return origenes != null && !origenes.isBlank();
     }
 
     private void salir(HttpServletRequest request, HttpServletResponse response) throws IOException {
