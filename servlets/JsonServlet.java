@@ -26,11 +26,34 @@ public abstract class JsonServlet extends HttpServlet {
     @Override
     protected void service(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
+        configurarCors(request, response);
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+            return;
+        }
         if ("PUSH".equals(request.getMethod())) {
             doPush(request, response);
         } else {
             super.service(request, response);
         }
+    }
+
+    /** CORS restringido a los orígenes configurados en Render o en desarrollo local. */
+    private void configurarCors(HttpServletRequest request, HttpServletResponse response) {
+        String origen = request.getHeader("Origin");
+        if (origen == null || origen.isBlank()) return;
+        String configurados = System.getenv("PAPELERIA_FRONTEND_ORIGINS");
+        if (configurados == null || configurados.isBlank()) {
+            configurados = "http://localhost:4200,http://localhost:4300";
+        }
+        boolean permitido = java.util.Arrays.stream(configurados.split(","))
+                .map(String::trim).anyMatch(origen::equals);
+        if (!permitido) return;
+        response.setHeader("Access-Control-Allow-Origin", origen);
+        response.setHeader("Access-Control-Allow-Credentials", "true");
+        response.setHeader("Access-Control-Allow-Headers", "Content-Type, X-POS-Request");
+        response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+        response.setHeader("Vary", "Origin");
     }
 
     protected JsonObject leerObjeto(HttpServletRequest request) throws IOException {

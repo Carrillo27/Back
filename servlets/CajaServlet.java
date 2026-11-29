@@ -22,11 +22,13 @@ public class CajaServlet extends JsonServlet {
         try {
             prepararPeticion(request, response);
             String[] ruta = segmentos(request);
-            if (ruta.length != 1 || !"actual".equals(ruta[0])) {
+            if (ruta.length != 1 || !("actual".equals(ruta[0]) || "historial".equals(ruta[0]))) {
                 json(response, HttpServletResponse.SC_NOT_FOUND, Map.of("mensaje", "La ruta solicitada no existe."));
                 return;
             }
-            ok(response, servicio.actual(SesionServlet.usuario(request)));
+            Usuario usuario = SesionServlet.usuario(request);
+            if ("actual".equals(ruta[0])) ok(response, servicio.actual(usuario));
+            else ok(response, servicio.historial(usuario));
         } catch (Exception ex) {
             manejarError(response, ex);
         }

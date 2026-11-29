@@ -8,6 +8,10 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Map;
+
+import extra.seguridad.CifradoDatos;
 
 public class CajaDAO {
 
@@ -39,6 +43,38 @@ public class CajaDAO {
                 return null;
             }
         }
+    }
+
+    /**
+     * Devuelve los cierres realizados en la sucursal. Los turnos abiertos no
+     * forman parte del historial de cortes.
+     */
+    public List<Map<String, Object>> historialCierres(int idSucursal) throws SQLException {
+        List<Map<String, Object>> cierres = Jdbc.consultar("""
+            SELECT t.id_turno_caja AS id,
+                   TO_CHAR(t.fecha_cierre, 'DD/MM/YYYY') AS fecha,
+                   'Turno ' || t.id_turno_caja AS turno,
+                   COALESCE(uc.username, ua.username) AS usuario,
+                   t.efectivo_esperado AS esperado,
+                   t.efectivo_contado AS contado,
+                   t.diferencia,
+                   CASE WHEN COALESCE(t.diferencia, 0) = 0
+                        THEN 'Cuadrado' ELSE 'Con diferencia' END AS estado
+            FROM turnos_caja t
+            LEFT JOIN usuarios uc ON uc.id_usuario = t.id_usuario_cierre
+            INNER JOIN usuarios ua ON ua.id_usuario = t.id_usuario_apertura
+            WHERE t.id_sucursal = ?
+              AND t.estado = 'Cerrada'
+            ORDER BY t.fecha_cierre DESC NULLS LAST, t.id_turno_caja DESC
+            LIMIT 100
+            """, idSucursal);
+        for (Map<String, Object> cierre : cierres) {
+            Object usuario = cierre.get("usuario");
+            if (usuario != null) {
+                cierre.put("usuario", CifradoDatos.descifrar(String.valueOf(usuario), "usuarios.username"));
+            }
+        }
+        return cierres;
     }
     // 2. ABRIR CAJA
     public int abrirCaja(

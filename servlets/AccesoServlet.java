@@ -55,6 +55,12 @@ public class AccesoServlet extends JsonServlet {
         if (request.getSession(false) != null) request.getSession(false).invalidate();
         request.getSession(true).setAttribute(SesionServlet.USUARIO, usuario);
         request.changeSessionId();
+        // Cloudflare Pages y Render viven en orígenes distintos. En HTTPS el
+        // atributo SameSite=None permite que el navegador conserve la sesión.
+        if (request.isSecure()) {
+            response.setHeader("Set-Cookie", "PAPELERIA2SESSION=" + request.getSession(false).getId()
+                    + "; Path=/papeleria-api; HttpOnly; Secure; SameSite=None");
+        }
         ok(response, usuario);
     }
 

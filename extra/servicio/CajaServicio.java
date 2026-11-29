@@ -4,6 +4,7 @@ import dao.CajaDAO;
 import modelos.Usuario;
 import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 
 public class CajaServicio {
@@ -14,6 +15,10 @@ public class CajaServicio {
         if (turno == null) return Map.of("abierta", false, "efectivoEsperado", BigDecimal.ZERO);
         return Map.of("abierta", true, "idTurno", turno,
                 "efectivoEsperado", dao.obtenerEfectivoEsperado(turno));
+    }
+
+    public List<Map<String, Object>> historial(Usuario usuario) throws SQLException {
+        return dao.historialCierres(usuario.getIdSucursal());
     }
 
     public Map<String, Object> abrir(Usuario usuario, BigDecimal fondo) throws SQLException {
