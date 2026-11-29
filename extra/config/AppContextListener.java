@@ -21,7 +21,7 @@ public class AppContextListener implements ServletContextListener {
         }
     }
 
-    /** Configura una sola cookie compatible con frontend local/Cloudflare y Render. */
+    /** Configura una sola cookie compatible con el frontend local y alojado. */
     private static void configurarCookieSesion(ServletContextEvent event) {
         var cookie = event.getServletContext().getSessionCookieConfig();
         boolean segura = cookieSegura();
@@ -35,8 +35,8 @@ public class AppContextListener implements ServletContextListener {
     private static boolean cookieSegura() {
         String configurada = System.getenv("PAPELERIA_COOKIE_SECURE");
         if (configurada != null && !configurada.isBlank()) return Boolean.parseBoolean(configurada);
-        // En Render esta variable ya existe para permitir el frontend local y
-        // Cloudflare; en una instalación local sin CORS se usa HTTP normal.
+        // En Render esta variable permite el frontend local y el frontend
+        // alojado; en una instalación local sin CORS se usa HTTP normal.
         String origenes = System.getenv("PAPELERIA_FRONTEND_ORIGINS");
         return origenes != null && !origenes.isBlank();
     }
