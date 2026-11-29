@@ -24,15 +24,16 @@ public class ReportesDAO {
     }
 
     /**
-     * Agrupa productos y servicios cobrados en el periodo. El frontend solo
-     * necesita los cinco primeros registros para dibujar la gráfica.
+     * Agrupa productos y servicios cobrados en el periodo. El frontend muestra
+     * hasta los diez primeros registros para dibujar el análisis.
      */
     public List<Map<String, Object>> productosMasVendidos(int sucursal, LocalDate desde, LocalDate hasta)
             throws SQLException {
         return Jdbc.consultar("""
-            SELECT nombre, SUM(cantidad) AS cantidad
+            SELECT nombre, SUM(cantidad) AS cantidad, SUM(importe) AS importe
             FROM (
-                SELECT p.nombre AS nombre, d.cantidad::numeric AS cantidad
+                SELECT p.nombre AS nombre, d.cantidad::numeric AS cantidad,
+                       (d.cantidad * d.precio_unitario)::numeric AS importe
                 FROM detalle_ventas_productos d
                 INNER JOIN ventas v ON v.id_venta = d.id_venta
                 INNER JOIN productos p ON p.id_producto = d.id_producto
@@ -44,7 +45,8 @@ public class ReportesDAO {
                                       NULLIF(s.color, ''),
                                       NULLIF(s.tamano, ''),
                                       CASE WHEN s.doble_cara THEN 'doble cara' END)) AS nombre,
-                       d.cantidad::numeric AS cantidad
+                       d.cantidad::numeric AS cantidad,
+                       (d.cantidad * d.precio_unitario)::numeric AS importe
                 FROM detalle_ventas_servicios d
                 INNER JOIN ventas v ON v.id_venta = d.id_venta
                 INNER JOIN servicios_precios s ON s.id_servicio = d.id_servicio
@@ -54,7 +56,7 @@ public class ReportesDAO {
             ) vendidos
             GROUP BY nombre
             ORDER BY SUM(cantidad) DESC, nombre
-            LIMIT 5
+            LIMIT 10
             """, sucursal, desde, hasta, sucursal, desde, hasta);
     }
 }

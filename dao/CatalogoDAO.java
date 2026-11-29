@@ -142,8 +142,24 @@ public class CatalogoDAO {
 
     // ---- Equipos de cómputo (por sucursal) ----
     private static final String EQUIPO = """
-            SELECT id_equipo AS "idEquipo", numero_equipo AS "numeroEquipo", descripcion, modelo,
-                   fecha_adquisicion AS "fechaAdquisicion", estado_actual AS "estadoActual" FROM equipos_computo""";
+            SELECT e.id_equipo AS "idEquipo", e.numero_equipo AS "numeroEquipo", e.descripcion, e.modelo,
+                   e.fecha_adquisicion AS "fechaAdquisicion",
+                   CASE WHEN e.estado_actual = 'Sin servicio' THEN 'Sin servicio'
+                        WHEN r.id_renta IS NOT NULL THEN 'En uso'
+                        ELSE 'Disponible' END AS "estadoActual",
+                   r.id_renta AS "idRenta", r.tarifa_por_hora AS "tarifaPorHora",
+                   FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - r.hora_inicio)) / 60)
+                       AS "tiempoUsoMinutos",
+                   CASE WHEN r.hora_fin IS NULL THEN NULL ELSE
+                       GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (r.hora_fin - CURRENT_TIMESTAMP)) / 60))
+                   END AS "tiempoRestanteMinutos"
+            FROM equipos_computo e
+            LEFT JOIN LATERAL (
+                SELECT id_renta, hora_inicio, hora_fin, tarifa_por_hora
+                FROM renta_computo
+                WHERE id_equipo = e.id_equipo AND estado_renta = 'En uso'
+                ORDER BY hora_inicio DESC LIMIT 1
+            ) r ON TRUE""";
 
     public List<Map<String, Object>> equipos(int sucursal, String busqueda) throws SQLException {
         String f = filtro(busqueda);
@@ -161,7 +177,7 @@ public class CatalogoDAO {
         return (Integer) Jdbc.uno("""
                 INSERT INTO equipos_computo (id_sucursal, numero_equipo, descripcion, modelo, fecha_adquisicion,
                                              estado_actual)
-                VALUES (?, ?, ?, ?, ?, 'Sin servicio') RETURNING id_equipo AS id""",
+                VALUES (?, ?, ?, ?, ?, 'Disponible') RETURNING id_equipo AS id""",
                 sucursal, numero, descripcion, modelo, adquisicion).get("id");
     }
 
