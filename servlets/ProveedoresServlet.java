@@ -41,9 +41,9 @@ public class ProveedoresServlet extends JsonServlet {
             }
             JsonObject body = leerObjeto(request);
             int id = dao.crearProveedor(EntradaJson.texto(body, "nombreEmpresa", 120),
-                    EntradaJson.textoOpcional(body, "contactoNombres", 100),
-                    EntradaJson.textoOpcional(body, "contactoApellidoPaterno", 100),
-                    EntradaJson.textoOpcional(body, "contactoApellidoMaterno", 100),
+                    EntradaJson.letrasOpcional(body, "contactoNombres", 100),
+                    EntradaJson.letrasOpcional(body, "contactoApellidoPaterno", 100),
+                    EntradaJson.letrasOpcional(body, "contactoApellidoMaterno", 100),
                     EntradaJson.textoOpcional(body, "telefono", 30), correo(body),
                     EntradaJson.textoOpcional(body, "direccion", 255));
             ok(response, dao.proveedor(id));
@@ -68,9 +68,9 @@ public class ProveedoresServlet extends JsonServlet {
                 actualizado = dao.estadoProveedor(id, EntradaJson.booleano(body, "activo"));
             } else if (ruta.length == 1) {
                 actualizado = dao.actualizarProveedor(id, EntradaJson.texto(body, "nombreEmpresa", 120),
-                        EntradaJson.textoOpcional(body, "contactoNombres", 100),
-                        EntradaJson.textoOpcional(body, "contactoApellidoPaterno", 100),
-                        EntradaJson.textoOpcional(body, "contactoApellidoMaterno", 100),
+                        EntradaJson.letrasOpcional(body, "contactoNombres", 100),
+                        EntradaJson.letrasOpcional(body, "contactoApellidoPaterno", 100),
+                        EntradaJson.letrasOpcional(body, "contactoApellidoMaterno", 100),
                         EntradaJson.textoOpcional(body, "telefono", 30), correo(body),
                         EntradaJson.textoOpcional(body, "direccion", 255));
             } else {

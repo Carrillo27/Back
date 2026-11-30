@@ -114,7 +114,7 @@ public class CatalogoDAO {
 
     public List<Map<String, Object>> servicios(String busqueda) throws SQLException {
         return Jdbc.consultar(SERVICIO
-                + " WHERE activo = true AND LOWER(tipo_servicio) LIKE LOWER(?) ORDER BY tipo_servicio, color, tamano, doble_cara",
+                + " WHERE LOWER(tipo_servicio) LIKE LOWER(?) ORDER BY tipo_servicio, color, tamano, doble_cara",
                 filtro(busqueda));
     }
 

@@ -41,7 +41,7 @@ public class ServiciosServlet extends JsonServlet {
                 return;
             }
             JsonObject body = leerObjeto(request);
-            int id = dao.crearServicio(EntradaJson.texto(body, "tipoServicio", 60),
+            int id = dao.crearServicio(EntradaJson.letras(body, "tipoServicio", 60),
                     Respuestas.opcion(EntradaJson.texto(body, "color", 10), COLORES, "color"),
                     EntradaJson.texto(body, "tamano", 30), EntradaJson.booleano(body, "dobleCara"),
                     EntradaJson.importe(body, "precioVigente", false));
@@ -66,7 +66,7 @@ public class ServiciosServlet extends JsonServlet {
             if (ruta.length == 2 && "estado".equals(ruta[1])) {
                 actualizado = dao.estadoServicio(id, EntradaJson.booleano(body, "activo"));
             } else if (ruta.length == 1) {
-                actualizado = dao.actualizarServicio(id, EntradaJson.texto(body, "tipoServicio", 60),
+                actualizado = dao.actualizarServicio(id, EntradaJson.letras(body, "tipoServicio", 60),
                         Respuestas.opcion(EntradaJson.texto(body, "color", 10), COLORES, "color"),
                         EntradaJson.texto(body, "tamano", 30), EntradaJson.booleano(body, "dobleCara"),
                         EntradaJson.importe(body, "precioVigente", false));

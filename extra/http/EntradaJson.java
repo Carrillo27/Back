@@ -27,6 +27,25 @@ public final class EntradaJson {
         return texto.getString().isBlank() ? null : texto.getString().trim();
     }
 
+    /** Texto para nombres y apellidos: letras Unicode separadas únicamente por espacios. */
+    public static String letras(JsonObject body, String campo, int maximo) {
+        String valor = texto(body, campo, maximo).trim();
+        if (!valor.matches("\\p{L}+(?:[ ]+\\p{L}+)*")) {
+            throw new ApiException(400, "El campo " + campo + " solo admite letras y espacios.");
+        }
+        return valor;
+    }
+
+    /** Variante opcional de {@link #letras(JsonObject, String, int)}. */
+    public static String letrasOpcional(JsonObject body, String campo, int maximo) {
+        String valor = textoOpcional(body, campo, maximo);
+        if (valor == null) return null;
+        if (!valor.matches("\\p{L}+(?:[ ]+\\p{L}+)*")) {
+            throw new ApiException(400, "El campo " + campo + " solo admite letras y espacios.");
+        }
+        return valor;
+    }
+
     public static boolean booleano(JsonObject body, String campo) {
         if (body != null && (body.get(campo) == JsonValue.TRUE || body.get(campo) == JsonValue.FALSE)) {
             return body.getBoolean(campo);

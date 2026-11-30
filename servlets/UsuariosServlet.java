@@ -48,9 +48,9 @@ public class UsuariosServlet extends JsonServlet {
                         "El usuario admite letras, números, punto, guion y guion bajo (3 a 50).");
             }
             int id = dao.crearUsuario(sucursal(request), EntradaJson.entero(body, "idRol"), username,
-                    contrasena(body), EntradaJson.texto(body, "nombres", 100),
-                    EntradaJson.texto(body, "apellidoPaterno", 100),
-                    EntradaJson.textoOpcional(body, "apellidoMaterno", 100));
+                    contrasena(body), EntradaJson.letras(body, "nombres", 100),
+                    EntradaJson.letras(body, "apellidoPaterno", 100),
+                    EntradaJson.letrasOpcional(body, "apellidoMaterno", 100));
             ok(response, dao.usuario(sucursal(request), id));
         } catch (Exception ex) {
             manejarError(response, ex);
@@ -71,9 +71,9 @@ public class UsuariosServlet extends JsonServlet {
             JsonObject body = leerObjeto(request);
             if (ruta.length == 1) {
                 boolean actualizado = dao.actualizarUsuario(sucursal, id, EntradaJson.entero(body, "idRol"),
-                        EntradaJson.texto(body, "nombres", 100),
-                        EntradaJson.texto(body, "apellidoPaterno", 100),
-                        EntradaJson.textoOpcional(body, "apellidoMaterno", 100));
+                        EntradaJson.letras(body, "nombres", 100),
+                        EntradaJson.letras(body, "apellidoPaterno", 100),
+                        EntradaJson.letrasOpcional(body, "apellidoMaterno", 100));
                 Respuestas.encontrado(actualizado);
                 ok(response, dao.usuario(sucursal, id));
                 return;
