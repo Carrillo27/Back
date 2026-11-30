@@ -98,20 +98,27 @@ public class RolesServlet extends JsonServlet {
     }
 
     @Override
-    protected void doPatch(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    protected void doDelete(HttpServletRequest request, HttpServletResponse response) throws IOException {
         try {
             prepararPeticion(request, response);
-            metodoNoPermitido(response, "PATCH");
+            String[] ruta = segmentos(request);
+            if (ruta.length != 1) {
+                json(response, HttpServletResponse.SC_NOT_FOUND,
+                        Map.of("mensaje", "La ruta solicitada no existe."));
+                return;
+            }
+            Respuestas.encontrado(dao.eliminarRol(id(ruta[0])));
+            ok(response, Map.of("mensaje", "Rol eliminado."));
         } catch (Exception ex) {
             manejarError(response, ex);
         }
     }
 
     @Override
-    protected void doDelete(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    protected void doPatch(HttpServletRequest request, HttpServletResponse response) throws IOException {
         try {
             prepararPeticion(request, response);
-            metodoNoPermitido(response, "DELETE");
+            metodoNoPermitido(response, "PATCH");
         } catch (Exception ex) {
             manejarError(response, ex);
         }

@@ -1,5 +1,6 @@
 package dao;
 
+import extra.http.ApiException;
 import extra.seguridad.CifradoDatos;
 
 import extra.config.ConexionBD;
@@ -69,11 +70,62 @@ public class AdministracionDAO {
     }
 
     public int crearRol(String nombre) throws SQLException {
-        return (Integer) Jdbc.uno("INSERT INTO roles (nombre) VALUES (?) RETURNING id_rol AS id", nombre).get("id");
+        String nombreBase = nombreRol(nombre);
+        if (Jdbc.uno("SELECT id_rol FROM roles WHERE lower(nombre) = lower(?)", nombreBase) != null) {
+            throw new ApiException(409, "Ese rol ya existe.");
+        }
+        return (Integer) Jdbc.uno("INSERT INTO roles (nombre) VALUES (?) RETURNING id_rol AS id", nombreBase).get("id");
     }
 
     public boolean actualizarRol(int id, String nombre) throws SQLException {
-        return Jdbc.ejecutar("UPDATE roles SET nombre = ? WHERE id_rol = ?", nombre, id) > 0;
+        String nombreBase = nombreRol(nombre);
+        if (Jdbc.uno("SELECT id_rol FROM roles WHERE lower(nombre) = lower(?) AND id_rol <> ?", nombreBase, id) != null) {
+            throw new ApiException(409, "Ese rol ya existe.");
+        }
+        return Jdbc.ejecutar("UPDATE roles SET nombre = ? WHERE id_rol = ?", nombreBase, id) > 0;
+    }
+
+    private static String nombreRol(String nombre) {
+        String valor = nombre == null ? "" : nombre.trim();
+        if ("Administrador".equalsIgnoreCase(valor)) return "Administrador";
+        if ("Trabajador".equalsIgnoreCase(valor)) return "Trabajador";
+        throw new ApiException(400, "Solo se permiten los roles Administrador y Trabajador.");
+    }
+
+    /**
+     * Elimina un rol que ya no tenga usuarios asignados. Los permisos asociados
+     * se eliminan primero para no dejar filas huérfanas en roles_permisos.
+     * Los dos roles operativos se conservan siempre.
+     */
+    public boolean eliminarRol(int id) throws SQLException {
+        try (Connection conexion = ConexionBD.obtenerConexion()) {
+            conexion.setAutoCommit(false);
+            try {
+                Map<String, Object> rol = Jdbc.uno(conexion,
+                        "SELECT nombre, (SELECT COUNT(*) FROM usuarios WHERE id_rol = r.id_rol) AS usuarios "
+                                + "FROM roles r WHERE r.id_rol = ?", id);
+                if (rol == null) return false;
+                String nombre = String.valueOf(rol.get("nombre"));
+                if ("Administrador".equalsIgnoreCase(nombre) || "Trabajador".equalsIgnoreCase(nombre)) {
+                    throw new ApiException(409, "Los roles Administrador y Trabajador no se pueden eliminar.");
+                }
+                Number usuarios = (Number) rol.get("usuarios");
+                if (usuarios != null && usuarios.intValue() > 0) {
+                    throw new ApiException(409, "No se puede eliminar un rol que tiene usuarios asignados.");
+                }
+                Jdbc.ejecutar(conexion, "DELETE FROM roles_permisos WHERE id_rol = ?", id);
+                boolean eliminado = Jdbc.ejecutar(conexion, "DELETE FROM roles WHERE id_rol = ?", id) > 0;
+                conexion.commit();
+                return eliminado;
+            } catch (SQLException | RuntimeException error) {
+                try {
+                    conexion.rollback();
+                } catch (SQLException rollback) {
+                    error.addSuppressed(rollback);
+                }
+                throw error;
+            }
+        }
     }
 
     /**
