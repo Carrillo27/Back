@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.math.BigDecimal;
 
 /** Tabla public.ventas; modelo correspondiente: {@link modelos.Venta}. */
 @WebServlet(name = "VentasServlet", urlPatterns = "/api/ventas/*")
@@ -71,12 +72,23 @@ public class VentasServlet extends JsonServlet {
                 throw new ApiException(400, "Envía las líneas del ticket.");
             }
             List<VentaServicio.Detalle> detalles = new ArrayList<>();
+            List<VentaServicio.ServicioDetalle> servicios = new ArrayList<>();
             for (var valor : lineas) {
                 if (!(valor instanceof JsonObject linea)) throw new ApiException(400, "Línea inválida.");
                 detalles.add(new VentaServicio.Detalle(EntradaJson.entero(linea, "idProducto"),
                         EntradaJson.entero(linea, "cantidad")));
             }
-            ok(response, new VentaServicio().registrar(SesionServlet.usuario(request), detalles,
+            if (body.get("servicios") instanceof JsonArray serviciosJson) {
+                for (var valor : serviciosJson) {
+                    if (!(valor instanceof JsonObject servicio)) throw new ApiException(400, "Servicio inválido.");
+                    JsonNumber cantidad = servicio.getJsonNumber("cantidad");
+                    if (cantidad == null) throw new ApiException(400, "Envía la cantidad del servicio.");
+                    servicios.add(new VentaServicio.ServicioDetalle(
+                            EntradaJson.entero(servicio, "idServicio"),
+                            cantidad.bigDecimalValue()));
+                }
+            }
+            ok(response, new VentaServicio().registrar(SesionServlet.usuario(request), detalles, servicios,
                     EntradaJson.importe(body, "recibido", false), EntradaJson.importe(body, "totalEsperado", true)));
         } catch (Exception ex) {
             manejarError(response, ex);

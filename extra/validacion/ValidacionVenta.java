@@ -1,6 +1,7 @@
 package extra.validacion;
 
 import modelos.LineaTicket;
+import modelos.LineaServicioTicket;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.HashSet;
@@ -14,14 +15,20 @@ public final class ValidacionVenta {
     public static BigDecimal validar(int idSucursal, int idUsuario, int idMetodoPago,
             BigDecimal total, BigDecimal montoRecibido, List<LineaTicket> lineas)
             throws SQLException {
+        return validar(idSucursal, idUsuario, idMetodoPago, total, montoRecibido, lineas, List.of());
+    }
+
+    public static BigDecimal validar(int idSucursal, int idUsuario, int idMetodoPago,
+            BigDecimal total, BigDecimal montoRecibido, List<LineaTicket> lineas,
+            List<LineaServicioTicket> servicios) throws SQLException {
         if (idSucursal <= 0 || idUsuario <= 0) {
             throw new SQLException("El usuario o la sucursal no son válidos.");
         }
         if (idMetodoPago <= 0) {
             throw new SQLException("El método de pago no es válido.");
         }
-        if (lineas == null || lineas.isEmpty()) {
-            throw new SQLException("No se puede registrar una venta sin productos.");
+        if ((lineas == null || lineas.isEmpty()) && (servicios == null || servicios.isEmpty())) {
+            throw new SQLException("No se puede registrar una venta sin conceptos.");
         }
 
         BigDecimal totalCalculado = BigDecimal.ZERO;
@@ -61,6 +68,21 @@ public final class ValidacionVenta {
                             )
                     )
             );
+        }
+        for (LineaServicioTicket servicio : servicios == null ? List.<LineaServicioTicket>of() : servicios) {
+            if (servicio == null || servicio.idServicio() <= 0
+                    ) {
+                throw new SQLException("El ticket contiene un servicio inválido.");
+            }
+            if (servicio.cantidad() == null || servicio.cantidad().compareTo(BigDecimal.ZERO) <= 0
+                    || servicio.cantidad().scale() > 4) {
+                throw new SQLException("La cantidad del servicio no es válida.");
+            }
+            BigDecimal precio = servicio.precioUnitario();
+            if (precio == null || precio.compareTo(BigDecimal.ZERO) < 0 || precio.scale() > 2) {
+                throw new SQLException("El precio del servicio no es válido.");
+            }
+            totalCalculado = totalCalculado.add(precio.multiply(servicio.cantidad()));
         }
         if (total == null
                 || total.compareTo(BigDecimal.ZERO) <= 0) {

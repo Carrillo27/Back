@@ -2,6 +2,7 @@ package dao;
 
 import extra.config.ConexionBD;
 import modelos.LineaTicket;
+import modelos.LineaServicioTicket;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -25,8 +26,21 @@ public class VentaDAO {
             List<LineaTicket> lineas
     ) throws SQLException {
 
+        return registrarVenta(idSucursal, idUsuario, idMetodoPago, total, montoRecibido, lineas, List.of());
+    }
+
+    public int registrarVenta(
+            int idSucursal,
+            int idUsuario,
+            int idMetodoPago,
+            BigDecimal total,
+            BigDecimal montoRecibido,
+            List<LineaTicket> lineas,
+            List<LineaServicioTicket> servicios
+    ) throws SQLException {
+
         BigDecimal totalCalculado = ValidacionVenta.validar(
-                idSucursal, idUsuario, idMetodoPago, total, montoRecibido, lineas);
+                idSucursal, idUsuario, idMetodoPago, total, montoRecibido, lineas, servicios);
 
         // Todas las operaciones utilizan
         // la misma conexión y transacción.
@@ -50,6 +64,7 @@ public class VentaDAO {
                 );
 
                 validarPrecios(conexion, lineas);
+                validarPreciosServicios(conexion, servicios);
 
                 // 3. Descontar inventario.
                 descontarInventario(
@@ -74,7 +89,8 @@ public class VentaDAO {
                 insertarDetalles(
                         conexion,
                         idVenta,
-                        lineas
+                        lineas,
+                        servicios
                 );
 
                 // 6. Registrar salidas de inventario.
@@ -121,6 +137,25 @@ public class VentaDAO {
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next() || rs.getBigDecimal(1).compareTo(linea.getPrecioUnitario()) != 0) {
                         throw new SQLException("El producto o su precio cambió. Actualiza el ticket.");
+                    }
+                }
+            }
+        }
+    }
+
+    private void validarPreciosServicios(Connection conexion, List<LineaServicioTicket> servicios)
+            throws SQLException {
+        String sql = """
+            SELECT precio_vigente FROM servicios_precios
+            WHERE id_servicio = ? AND activo = TRUE
+            FOR SHARE
+            """;
+        try (PreparedStatement ps = conexion.prepareStatement(sql)) {
+            for (LineaServicioTicket servicio : servicios) {
+                ps.setInt(1, servicio.idServicio());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next() || rs.getBigDecimal(1).compareTo(servicio.precioUnitario()) != 0) {
+                        throw new SQLException("El servicio o su precio cambió. Actualiza el ticket.");
                     }
                 }
             }
@@ -233,7 +268,8 @@ public class VentaDAO {
     private void insertarDetalles(
             Connection conexion,
             int idVenta,
-            List<LineaTicket> lineas
+            List<LineaTicket> lineas,
+            List<LineaServicioTicket> servicios
     ) throws SQLException {
 
         String sql = """
@@ -256,6 +292,22 @@ public class VentaDAO {
                         4,
                         linea.getPrecioUnitario()
                 );
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+        if (servicios.isEmpty()) return;
+        String sqlServicios = """
+            INSERT INTO detalle_ventas_servicios (
+                id_venta, id_servicio, cantidad, precio_unitario
+            ) VALUES (?, ?, ?, ?)
+            """;
+        try (PreparedStatement ps = conexion.prepareStatement(sqlServicios)) {
+            for (LineaServicioTicket servicio : servicios) {
+                ps.setInt(1, idVenta);
+                ps.setInt(2, servicio.idServicio());
+                ps.setBigDecimal(3, servicio.cantidad());
+                ps.setBigDecimal(4, servicio.precioUnitario());
                 ps.addBatch();
             }
             ps.executeBatch();

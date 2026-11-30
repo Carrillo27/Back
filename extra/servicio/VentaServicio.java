@@ -3,7 +3,9 @@ package extra.servicio;
 import dao.ProductoDAO;
 import dao.VentaDAO;
 import modelos.LineaTicket;
+import modelos.LineaServicioTicket;
 import modelos.Usuario;
+import dao.Jdbc;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -16,7 +18,12 @@ public class VentaServicio {
 
     public Map<String, Object> registrar(Usuario usuario, List<Detalle> detalles,
             BigDecimal recibido, BigDecimal totalEsperado) throws SQLException {
-        if (detalles.isEmpty() || detalles.size() > 200) {
+        return registrar(usuario, detalles, List.of(), recibido, totalEsperado);
+    }
+
+    public Map<String, Object> registrar(Usuario usuario, List<Detalle> detalles,
+            List<ServicioDetalle> servicios, BigDecimal recibido, BigDecimal totalEsperado) throws SQLException {
+        if (detalles.size() + servicios.size() < 1 || detalles.size() + servicios.size() > 200) {
             throw new IllegalArgumentException("El ticket debe tener de 1 a 200 conceptos.");
         }
         var ids = new HashSet<Integer>();
@@ -35,14 +42,33 @@ public class VentaServicio {
             linea.setCantidad(detalle.cantidad());
             lineas.add(linea);
         }
+        var lineasServicios = new ArrayList<LineaServicioTicket>();
+        for (ServicioDetalle detalle : servicios) {
+            if (detalle.idServicio() <= 0 || detalle.cantidad() == null
+                    || detalle.cantidad().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("Revisa las cantidades de los servicios.");
+            }
+            Map<String, Object> servicio = Jdbc.uno("""
+                    SELECT tipo_servicio AS "tipoServicio", precio_vigente AS "precioVigente"
+                    FROM servicios_precios WHERE id_servicio = ? AND activo = TRUE
+                    """, detalle.idServicio());
+            if (servicio == null) throw new IllegalArgumentException("Servicio no disponible.");
+            BigDecimal precio = (BigDecimal) servicio.get("precioVigente");
+            lineasServicios.add(new LineaServicioTicket(detalle.idServicio(), detalle.cantidad(), precio));
+        }
         BigDecimal total = lineas.stream().map(LineaTicket::getSubtotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+        total = total.add(lineasServicios.stream()
+                .map(linea -> linea.precioUnitario().multiply(linea.cantidad()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
         if (total.compareTo(totalEsperado) != 0) {
             throw new IllegalArgumentException("El precio cambió. Actualiza el ticket antes de cobrar.");
         }
         int id = new VentaDAO().registrarVenta(usuario.getIdSucursal(), usuario.getIdUsuario(),
-                2, total, recibido, lineas);
+                2, total, recibido, lineas, lineasServicios);
         return Map.of("idVenta", id, "total", total, "recibido", recibido,
                 "cambio", recibido.subtract(total), "mensaje", "Venta registrada correctamente.");
     }
+
+    public record ServicioDetalle(int idServicio, BigDecimal cantidad) {}
 }
