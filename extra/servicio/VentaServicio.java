@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 public class VentaServicio {
+    private static final BigDecimal TARIFA_COMPUTO = new BigDecimal("10.00");
     public record Detalle(int idProducto, int cantidad) {}
 
     public Map<String, Object> registrar(Usuario usuario, List<Detalle> detalles,
@@ -53,7 +54,8 @@ public class VentaServicio {
                     FROM servicios_precios WHERE id_servicio = ? AND activo = TRUE
                     """, detalle.idServicio());
             if (servicio == null) throw new IllegalArgumentException("Servicio no disponible.");
-            BigDecimal precio = (BigDecimal) servicio.get("precioVigente");
+            BigDecimal precio = esRentaComputo((String) servicio.get("tipoServicio"))
+                    ? TARIFA_COMPUTO : (BigDecimal) servicio.get("precioVigente");
             lineasServicios.add(new LineaServicioTicket(detalle.idServicio(), detalle.cantidad(), precio));
         }
         BigDecimal total = lineas.stream().map(LineaTicket::getSubtotal)
@@ -71,4 +73,9 @@ public class VentaServicio {
     }
 
     public record ServicioDetalle(int idServicio, BigDecimal cantidad) {}
+
+    private static boolean esRentaComputo(String tipo) {
+        return tipo != null && tipo.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace("ó", "o").equals("renta de computo");
+    }
 }

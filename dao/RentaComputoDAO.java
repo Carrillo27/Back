@@ -13,6 +13,7 @@ import java.util.Map;
 
 /** Operaciones de renta de computadoras; conserva la tarifa histórica en renta_computo. */
 public class RentaComputoDAO {
+    private static final BigDecimal TARIFA_COMPUTO = new BigDecimal("10.00");
     private static final String PROYECCION = """
             SELECT r.id_renta AS "idRenta", r.id_equipo AS "idEquipo", r.id_venta AS "idVenta",
                    r.hora_inicio AS "horaInicio", r.hora_fin AS "horaFin",
@@ -45,7 +46,7 @@ public class RentaComputoDAO {
                 sucursal, idRenta);
     }
 
-    /** Inicia una renta usando el precio vigente del servicio seleccionado. */
+    /** Inicia una renta con la tarifa fija de computadoras; el servicio solo identifica la línea histórica. */
     public Map<String, Object> iniciar(int sucursal, int idEquipo, int idServicio, int minutos)
             throws SQLException {
         validarMinutos(minutos);
@@ -75,10 +76,7 @@ public class RentaComputoDAO {
                 if (servicio == null) {
                     throw new ApiException(409, "El servicio seleccionado no existe o está inactivo.");
                 }
-                BigDecimal tarifa = (BigDecimal) servicio.get("precioVigente");
-                if (tarifa == null || tarifa.signum() <= 0) {
-                    throw new ApiException(409, "El servicio debe tener una tarifa mayor que cero.");
-                }
+                BigDecimal tarifa = TARIFA_COMPUTO;
                 BigDecimal monto = tarifa.multiply(BigDecimal.valueOf(minutos))
                         .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
 

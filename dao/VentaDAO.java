@@ -146,7 +146,7 @@ public class VentaDAO {
     private void validarPreciosServicios(Connection conexion, List<LineaServicioTicket> servicios)
             throws SQLException {
         String sql = """
-            SELECT precio_vigente FROM servicios_precios
+            SELECT tipo_servicio, precio_vigente FROM servicios_precios
             WHERE id_servicio = ? AND activo = TRUE
             FOR SHARE
             """;
@@ -154,12 +154,22 @@ public class VentaDAO {
             for (LineaServicioTicket servicio : servicios) {
                 ps.setInt(1, servicio.idServicio());
                 try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next() || rs.getBigDecimal(1).compareTo(servicio.precioUnitario()) != 0) {
+                    if (!rs.next()) {
+                        throw new SQLException("El servicio o su precio cambió. Actualiza el ticket.");
+                    }
+                    BigDecimal precioServidor = esRentaComputo(rs.getString(1))
+                            ? new BigDecimal("10.00") : rs.getBigDecimal(2);
+                    if (precioServidor.compareTo(servicio.precioUnitario()) != 0) {
                         throw new SQLException("El servicio o su precio cambió. Actualiza el ticket.");
                     }
                 }
             }
         }
+    }
+
+    private static boolean esRentaComputo(String tipo) {
+        return tipo != null && tipo.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace("ó", "o").equals("renta de computo");
     }
     // 2. VALIDAR METODO DE PAGO
     private void validarMetodoPago(
