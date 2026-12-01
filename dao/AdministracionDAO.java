@@ -62,6 +62,7 @@ public class AdministracionDAO {
             FROM roles r""";
 
     public List<Map<String, Object>> roles() throws SQLException {
+        asegurarRolesBase();
         return Jdbc.consultar(ROL + " ORDER BY r.nombre");
     }
 
@@ -90,6 +91,17 @@ public class AdministracionDAO {
         if ("Administrador".equalsIgnoreCase(valor)) return "Administrador";
         if ("Trabajador".equalsIgnoreCase(valor)) return "Trabajador";
         throw new ApiException(400, "Solo se permiten los roles Administrador y Trabajador.");
+    }
+
+    /** Garantiza que una instalación existente tenga los dos roles operativos. */
+    private void asegurarRolesBase() throws SQLException {
+        Jdbc.ejecutar("""
+                INSERT INTO roles (nombre)
+                SELECT base.nombre
+                FROM (VALUES ('Administrador'), ('Trabajador')) AS base(nombre)
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM roles r WHERE LOWER(r.nombre) = LOWER(base.nombre)
+                )""");
     }
 
     /**
