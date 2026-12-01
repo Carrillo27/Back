@@ -91,11 +91,26 @@ public final class ConexionBD {
     public static Connection obtenerConexion() throws SQLException {
         Connection conexion = pool().getConnection();
         try {
+            configurarZonaHoraria(conexion);
             registrarUsuarioApp(conexion);
             return conexion;
         } catch (SQLException e) {
             try { conexion.close(); } catch (SQLException cierre) { e.addSuppressed(cierre); }
             throw e;
+        }
+    }
+
+    /**
+     * La aplicación muestra y filtra ventas con la fecha local de la sucursal.
+     * PostgreSQL suele ejecutarse en UTC en Render; si no fijamos la sesión,
+     * las ventas realizadas por la tarde pueden aparecer en el día siguiente.
+     * Se permite sobrescribir la zona con PAPELERIA_DB_TIMEZONE.
+     */
+    private static void configurarZonaHoraria(Connection conexion) throws SQLException {
+        String zona = configuracion("PAPELERIA_DB_TIMEZONE", "America/Mexico_City");
+        try (PreparedStatement ps = conexion.prepareStatement("SELECT set_config('TimeZone', ?, false)")) {
+            ps.setString(1, zona);
+            ps.execute();
         }
     }
 
