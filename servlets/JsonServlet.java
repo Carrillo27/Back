@@ -115,7 +115,8 @@ public abstract class JsonServlet extends HttpServlet {
     private void validarSesion(HttpServletRequest request) {
         String ruta = request.getServletPath() + (request.getPathInfo() == null ? "" : request.getPathInfo());
         if ("/api/salud".equals(ruta) || "/api/auth/login".equals(ruta)
-                || "/api/auth/logout".equals(ruta)) return;
+                || "/api/auth/logout".equals(ruta)
+                || ruta.startsWith("/api/codigos-acceso/")) return;
         SesionServlet.usuario(request);
     }
     private void validarCabeceraEscritura(HttpServletRequest request) {

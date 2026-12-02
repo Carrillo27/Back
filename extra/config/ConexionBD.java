@@ -93,6 +93,7 @@ public final class ConexionBD {
         try {
             configurarZonaHoraria(conexion);
             registrarUsuarioApp(conexion);
+            RecuperacionSchema.asegurar(conexion);
             return conexion;
         } catch (SQLException e) {
             try { conexion.close(); } catch (SQLException cierre) { e.addSuppressed(cierre); }
