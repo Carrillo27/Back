@@ -78,7 +78,7 @@ public class RentaComputoDAO {
                 }
                 BigDecimal tarifa = TARIFA_COMPUTO;
                 BigDecimal monto = tarifa.multiply(BigDecimal.valueOf(minutos))
-                        .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
+                        .divide(BigDecimal.valueOf(60), 0, RoundingMode.HALF_UP);
 
                 Map<String, Object> insertado = Jdbc.uno(conexion, """
                         INSERT INTO renta_computo
@@ -128,7 +128,7 @@ public class RentaComputoDAO {
                     UPDATE renta_computo r
                        SET hora_fin = n.fin_nuevo,
                            monto_calculado = ROUND((r.tarifa_por_hora
-                               * EXTRACT(EPOCH FROM (n.fin_nuevo - r.hora_inicio)) / 3600)::numeric, 2)
+                               * EXTRACT(EPOCH FROM (n.fin_nuevo - r.hora_inicio)) / 3600)::numeric, 0)
                       FROM nuevo n
                      WHERE r.id_renta = n.id_renta
                     RETURNING r.id_renta
@@ -179,8 +179,8 @@ public class RentaComputoDAO {
     }
 
     private static void validarMinutos(int minutos) {
-        if (minutos < 1 || minutos > 24 * 60) {
-            throw new ApiException(400, "El tiempo debe estar entre 1 minuto y 24 horas.");
+        if (minutos < 15 || minutos > 60 || minutos % 15 != 0) {
+            throw new ApiException(400, "El tiempo debe estar entre 15 minutos y 1 hora, en bloques de 15 minutos.");
         }
     }
 

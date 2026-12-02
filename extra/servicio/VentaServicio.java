@@ -7,6 +7,7 @@ import modelos.LineaServicioTicket;
 import modelos.Usuario;
 import dao.Jdbc;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -50,6 +51,7 @@ public class VentaServicio {
             lineas.add(linea);
         }
         var lineasServicios = new ArrayList<LineaServicioTicket>();
+        var serviciosRenta = new ArrayList<Boolean>();
         for (ServicioDetalle detalle : servicios) {
             if (detalle.idServicio() <= 0 || detalle.cantidad() == null
                     || detalle.cantidad().compareTo(BigDecimal.ZERO) <= 0) {
@@ -66,12 +68,16 @@ public class VentaServicio {
             BigDecimal precio = renta
                     ? TARIFA_COMPUTO : (BigDecimal) servicio.get("precioVigente");
             lineasServicios.add(new LineaServicioTicket(detalle.idServicio(), detalle.cantidad(), precio));
+            serviciosRenta.add(renta);
         }
         BigDecimal total = lineas.stream().map(LineaTicket::getSubtotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        total = total.add(lineasServicios.stream()
-                .map(linea -> linea.precioUnitario().multiply(linea.cantidad()))
-                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        for (int i = 0; i < lineasServicios.size(); i++) {
+            BigDecimal importe = lineasServicios.get(i).precioUnitario()
+                    .multiply(lineasServicios.get(i).cantidad());
+            if (serviciosRenta.get(i)) importe = importe.setScale(0, RoundingMode.HALF_UP);
+            total = total.add(importe);
+        }
         if (total.compareTo(totalEsperado) != 0) {
             throw new IllegalArgumentException("El precio cambió. Actualiza el ticket antes de cobrar.");
         }
