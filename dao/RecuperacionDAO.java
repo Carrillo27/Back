@@ -21,21 +21,19 @@ public final class RecuperacionDAO {
 
     public static void solicitar(String username) throws SQLException {
         try (Connection conexion = ConexionBD.obtenerConexion()) {
-            String email = null;
+            String email = System.getenv("PAPELERIA_RECOVERY_EMAIL");
+            if (email == null || email.isBlank()) return;
             int id = 0;
             try (PreparedStatement ps = conexion.prepareStatement(
-                    "SELECT id_usuario, COALESCE(NULLIF(correo_recuperacion, ''), ?) AS correo "
-                            + "FROM usuarios WHERE username_busqueda = ? AND activo = true")) {
-                ps.setString(1, System.getenv("PAPELERIA_RECOVERY_EMAIL"));
-                ps.setString(2, CifradoDatos.indiceUsuario(username));
+                    "SELECT id_usuario FROM usuarios WHERE username_busqueda = ? AND activo = true")) {
+                ps.setString(1, CifradoDatos.indiceUsuario(username));
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         id = rs.getInt("id_usuario");
-                        email = rs.getString("correo");
                     }
                 }
             }
-            if (id == 0 || email == null || email.isBlank()) return;
+            if (id == 0) return;
 
             String codigo = String.format("%06d", ALEATORIO.nextInt(1_000_000));
             LocalDateTime ahora = LocalDateTime.now();

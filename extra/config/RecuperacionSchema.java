@@ -11,7 +11,6 @@ public final class RecuperacionSchema {
     public static synchronized void asegurar(Connection conexion) throws SQLException {
         if (lista) return;
         try (var st = conexion.createStatement()) {
-            st.executeUpdate("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo_recuperacion text");
             st.executeUpdate("CREATE TABLE IF NOT EXISTS codigos_acceso ("
                     + "id_codigo serial PRIMARY KEY, id_usuario integer NOT NULL REFERENCES usuarios(id_usuario) ON DELETE CASCADE, "
                     + "codigo_hash text NOT NULL, generado_en timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP, "
