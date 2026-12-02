@@ -88,7 +88,11 @@ public class VentasServlet extends JsonServlet {
                             cantidad.bigDecimalValue()));
                 }
             }
+            int idMetodoPago = body.containsKey("idMetodoPago")
+                    ? EntradaJson.entero(body, "idMetodoPago") : 2;
+            String folioPago = EntradaJson.textoOpcional(body, "folioPago", 100);
             ok(response, new VentaServicio().registrar(SesionServlet.usuario(request), detalles, servicios,
+                    idMetodoPago, folioPago,
                     EntradaJson.importe(body, "recibido", false), EntradaJson.importe(body, "totalEsperado", true)));
         } catch (Exception ex) {
             manejarError(response, ex);

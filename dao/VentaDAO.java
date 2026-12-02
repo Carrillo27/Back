@@ -38,6 +38,20 @@ public class VentaDAO {
             List<LineaTicket> lineas,
             List<LineaServicioTicket> servicios
     ) throws SQLException {
+        return registrarVenta(idSucursal, idUsuario, idMetodoPago, total, montoRecibido, null,
+                lineas, servicios);
+    }
+
+    public int registrarVenta(
+            int idSucursal,
+            int idUsuario,
+            int idMetodoPago,
+            BigDecimal total,
+            BigDecimal montoRecibido,
+            String folioPago,
+            List<LineaTicket> lineas,
+            List<LineaServicioTicket> servicios
+    ) throws SQLException {
 
         BigDecimal totalCalculado = ValidacionVenta.validar(
                 idSucursal, idUsuario, idMetodoPago, total, montoRecibido, lineas, servicios);
@@ -50,10 +64,11 @@ public class VentaDAO {
             conexion.setAutoCommit(false);
             try {
 
-                // 1. Verificar pago en efectivo.
-                validarMetodoPago(
+                // 1. Validar método, disponibilidad y folio de pago.
+                boolean efectivo = validarMetodoPago(
                         conexion,
-                        idMetodoPago
+                        idMetodoPago,
+                        folioPago
                 );
 
                 // 2. Obtener y bloquear la caja abierta.
@@ -82,7 +97,8 @@ public class VentaDAO {
                         idMetodoPago,
                         idTurnoCaja,
                         totalCalculado,
-                        montoRecibido
+                        montoRecibido,
+                        folioPago
                 );
 
                 // 5. Registrar los detalles.
@@ -102,14 +118,16 @@ public class VentaDAO {
                         lineas
                 );
 
-                // 7. Registrar ingreso en caja.
-                registrarIngresoCaja(
-                        conexion,
-                        idTurnoCaja,
-                        idUsuario,
-                        idVenta,
-                        totalCalculado
-                );
+                // 7. Solo el efectivo aumenta el dinero físico esperado en caja.
+                if (efectivo) {
+                    registrarIngresoCaja(
+                            conexion,
+                            idTurnoCaja,
+                            idUsuario,
+                            idVenta,
+                            totalCalculado
+                    );
+                }
 
                 // 8. Confirmar toda la operación.
                 conexion.commit();
@@ -146,8 +164,8 @@ public class VentaDAO {
     private void validarPreciosServicios(Connection conexion, List<LineaServicioTicket> servicios)
             throws SQLException {
         String sql = """
-            SELECT tipo_servicio, precio_vigente FROM servicios_precios
-            WHERE id_servicio = ? AND activo = TRUE
+            SELECT tipo_servicio, precio_vigente, activo FROM servicios_precios
+            WHERE id_servicio = ?
             FOR SHARE
             """;
         try (PreparedStatement ps = conexion.prepareStatement(sql)) {
@@ -159,6 +177,9 @@ public class VentaDAO {
                     }
                     BigDecimal precioServidor = esRentaComputo(rs.getString(1))
                             ? new BigDecimal("10.00") : rs.getBigDecimal(2);
+                    if (!esRentaComputo(rs.getString(1)) && !rs.getBoolean(3)) {
+                        throw new SQLException("El servicio o su precio cambió. Actualiza el ticket.");
+                    }
                     if (precioServidor.compareTo(servicio.precioUnitario()) != 0) {
                         throw new SQLException("El servicio o su precio cambió. Actualiza el ticket.");
                     }
@@ -172,16 +193,16 @@ public class VentaDAO {
                 .replace("ó", "o").equals("renta de computo");
     }
     // 2. VALIDAR METODO DE PAGO
-    private void validarMetodoPago(
+    private boolean validarMetodoPago(
             Connection conexion,
-            int idMetodoPago
+            int idMetodoPago,
+            String folioPago
     ) throws SQLException {
 
         String sql = """
-            SELECT id_metodo
+            SELECT tipo, requiere_folio
             FROM metodos_pago
             WHERE id_metodo = ?
-              AND tipo = 'Efectivo'
               AND activo = TRUE
             """;
         try (PreparedStatement ps =
@@ -189,11 +210,14 @@ public class VentaDAO {
             ps.setInt(1, idMetodoPago);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
-                    throw new SQLException(
-                            "El método de pago en efectivo "
-                            + "no está disponible."
-                    );
+                    throw new SQLException("El método de pago no está disponible.");
                 }
+                String tipo = rs.getString("tipo");
+                boolean requiereFolio = rs.getBoolean("requiere_folio");
+                if (requiereFolio && (folioPago == null || folioPago.isBlank())) {
+                    throw new SQLException("Ingresa el folio o referencia del pago.");
+                }
+                return "Efectivo".equalsIgnoreCase(tipo);
             }
         }
     }
@@ -239,7 +263,8 @@ public class VentaDAO {
             int idMetodoPago,
             int idTurnoCaja,
             BigDecimal total,
-            BigDecimal montoRecibido
+            BigDecimal montoRecibido,
+            String folioPago
     ) throws SQLException {
 
         String sql = """
@@ -252,9 +277,10 @@ public class VentaDAO {
                 subtotal,
                 total,
                 monto_recibido,
+                folio_pago,
                 estado
             )
-            VALUES (?, ?, ?, ?, 0, ?, ?, ?, 'Cobrado')
+            VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 'Cobrado')
             RETURNING id_venta
             """;
         try (PreparedStatement ps =
@@ -266,6 +292,7 @@ public class VentaDAO {
             ps.setBigDecimal(5, total);
             ps.setBigDecimal(6, total);
             ps.setBigDecimal(7, montoRecibido);
+            ps.setString(8, folioPago);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return rs.getInt("id_venta");

@@ -71,10 +71,10 @@ public class RentaComputoDAO {
 
                 Map<String, Object> servicio = Jdbc.uno(conexion,
                         "SELECT tipo_servicio AS \"tipoServicio\", precio_vigente AS \"precioVigente\""
-                                + " FROM servicios_precios WHERE id_servicio = ? AND activo = TRUE",
+                                + " FROM servicios_precios WHERE id_servicio = ?",
                         idServicio);
-                if (servicio == null) {
-                    throw new ApiException(409, "El servicio seleccionado no existe o está inactivo.");
+                if (servicio == null || !esRentaComputo((String) servicio.get("tipoServicio"))) {
+                    throw new ApiException(409, "No está configurada la tarifa interna de renta de computadoras.");
                 }
                 BigDecimal tarifa = TARIFA_COMPUTO;
                 BigDecimal monto = tarifa.multiply(BigDecimal.valueOf(minutos))
@@ -140,7 +140,7 @@ public class RentaComputoDAO {
         }
     }
 
-    /** Finaliza la sesión, la deja pendiente de cobro y libera el equipo. */
+    /** Finaliza la sesión, conserva el importe contratado y libera el equipo. */
     public Map<String, Object> terminar(int sucursal, int idRenta) throws SQLException {
         try (Connection conexion = ConexionBD.obtenerConexion()) {
             boolean autoCommit = conexion.getAutoCommit();
@@ -150,9 +150,6 @@ public class RentaComputoDAO {
                         UPDATE renta_computo r
                            SET hora_fin = CASE WHEN r.hora_fin IS NULL OR r.hora_fin > CURRENT_TIMESTAMP
                                                THEN CURRENT_TIMESTAMP ELSE r.hora_fin END,
-                               monto_calculado = ROUND((r.tarifa_por_hora * EXTRACT(EPOCH FROM
-                                  ((CASE WHEN r.hora_fin IS NULL OR r.hora_fin > CURRENT_TIMESTAMP
-                                         THEN CURRENT_TIMESTAMP ELSE r.hora_fin END) - r.hora_inicio)) / 3600)::numeric, 2),
                                estado_renta = 'Por cobrar'
                          FROM equipos_computo e
                         WHERE r.id_renta = ? AND e.id_equipo = r.id_equipo
@@ -185,5 +182,10 @@ public class RentaComputoDAO {
         if (minutos < 1 || minutos > 24 * 60) {
             throw new ApiException(400, "El tiempo debe estar entre 1 minuto y 24 horas.");
         }
+    }
+
+    private static boolean esRentaComputo(String tipo) {
+        return tipo != null && tipo.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace("ó", "o").equals("renta de computo");
     }
 }

@@ -19,11 +19,17 @@ public class VentaServicio {
 
     public Map<String, Object> registrar(Usuario usuario, List<Detalle> detalles,
             BigDecimal recibido, BigDecimal totalEsperado) throws SQLException {
-        return registrar(usuario, detalles, List.of(), recibido, totalEsperado);
+        return registrar(usuario, detalles, List.of(), 2, null, recibido, totalEsperado);
     }
 
     public Map<String, Object> registrar(Usuario usuario, List<Detalle> detalles,
             List<ServicioDetalle> servicios, BigDecimal recibido, BigDecimal totalEsperado) throws SQLException {
+        return registrar(usuario, detalles, servicios, 2, null, recibido, totalEsperado);
+    }
+
+    public Map<String, Object> registrar(Usuario usuario, List<Detalle> detalles,
+            List<ServicioDetalle> servicios, int idMetodoPago, String folioPago,
+            BigDecimal recibido, BigDecimal totalEsperado) throws SQLException {
         if (detalles.size() + servicios.size() < 1 || detalles.size() + servicios.size() > 200) {
             throw new IllegalArgumentException("El ticket debe tener de 1 a 200 conceptos.");
         }
@@ -50,11 +56,14 @@ public class VentaServicio {
                 throw new IllegalArgumentException("Revisa las cantidades de los servicios.");
             }
             Map<String, Object> servicio = Jdbc.uno("""
-                    SELECT tipo_servicio AS "tipoServicio", precio_vigente AS "precioVigente"
-                    FROM servicios_precios WHERE id_servicio = ? AND activo = TRUE
+                    SELECT tipo_servicio AS "tipoServicio", precio_vigente AS "precioVigente", activo
+                    FROM servicios_precios WHERE id_servicio = ?
                     """, detalle.idServicio());
-            if (servicio == null) throw new IllegalArgumentException("Servicio no disponible.");
-            BigDecimal precio = esRentaComputo((String) servicio.get("tipoServicio"))
+            boolean renta = servicio != null && esRentaComputo((String) servicio.get("tipoServicio"));
+            if (servicio == null || (!renta && Boolean.FALSE.equals(servicio.get("activo")))) {
+                throw new IllegalArgumentException("Servicio no disponible.");
+            }
+            BigDecimal precio = renta
                     ? TARIFA_COMPUTO : (BigDecimal) servicio.get("precioVigente");
             lineasServicios.add(new LineaServicioTicket(detalle.idServicio(), detalle.cantidad(), precio));
         }
@@ -67,7 +76,7 @@ public class VentaServicio {
             throw new IllegalArgumentException("El precio cambió. Actualiza el ticket antes de cobrar.");
         }
         int id = new VentaDAO().registrarVenta(usuario.getIdSucursal(), usuario.getIdUsuario(),
-                2, total, recibido, lineas, lineasServicios);
+                idMetodoPago, total, recibido, folioPago, lineas, lineasServicios);
         return Map.of("idVenta", id, "total", total, "recibido", recibido,
                 "cambio", recibido.subtract(total), "mensaje", "Venta registrada correctamente.");
     }
