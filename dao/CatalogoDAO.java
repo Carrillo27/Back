@@ -1,8 +1,10 @@
 package dao;
 
+import extra.config.ConexionBD;
 import extra.seguridad.CifradoDatos;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
@@ -147,29 +149,46 @@ public class CatalogoDAO {
                    CASE WHEN e.estado_actual = 'Sin servicio' THEN 'Sin servicio'
                         WHEN r.id_renta IS NOT NULL THEN 'En uso'
                         ELSE 'Disponible' END AS "estadoActual",
-                   r.id_renta AS "idRenta", r.tarifa_por_hora AS "tarifaPorHora",
+                   r.id_renta AS "idRenta", r.id_venta AS "idVenta",
+                   (r.id_venta IS NOT NULL) AS pagada,
+                   r.tarifa_por_hora AS "tarifaPorHora",
+                   r.monto_calculado AS "montoCalculado",
                    FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - r.hora_inicio)) / 60)
                        AS "tiempoUsoMinutos",
                    CASE WHEN r.hora_fin IS NULL THEN NULL ELSE
                        GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (r.hora_fin - CURRENT_TIMESTAMP)) / 60))
-                   END AS "tiempoRestanteMinutos"
+                   END AS "tiempoRestanteMinutos",
+                   p.id_renta AS "idRentaPendiente",
+                   p.monto_calculado AS "montoPendiente"
             FROM equipos_computo e
             LEFT JOIN LATERAL (
-                SELECT id_renta, hora_inicio, hora_fin, tarifa_por_hora
+                SELECT id_renta, id_venta, hora_inicio, hora_fin, tarifa_por_hora, monto_calculado
                 FROM renta_computo
                 WHERE id_equipo = e.id_equipo AND estado_renta = 'En uso'
                 ORDER BY hora_inicio DESC LIMIT 1
-            ) r ON TRUE""";
+            ) r ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT id_renta, monto_calculado
+                FROM renta_computo
+                WHERE id_equipo = e.id_equipo AND estado_renta = 'Por cobrar' AND id_venta IS NULL
+                ORDER BY hora_inicio DESC LIMIT 1
+            ) p ON TRUE""";
 
     public List<Map<String, Object>> equipos(int sucursal, String busqueda) throws SQLException {
         String f = filtro(busqueda);
-        return Jdbc.consultar(EQUIPO + " " + """
-                 WHERE id_sucursal = ? AND (LOWER(descripcion) LIKE LOWER(?) OR LOWER(COALESCE(modelo, '')) LIKE LOWER(?)
-                    OR CAST(numero_equipo AS TEXT) LIKE ?) ORDER BY numero_equipo""", sucursal, f, f, f);
+        try (Connection conexion = ConexionBD.obtenerConexion()) {
+            RentaComputoDAO.liberarVencidas(conexion, sucursal);
+            return Jdbc.consultar(conexion, EQUIPO + " " + """
+                     WHERE id_sucursal = ? AND (LOWER(descripcion) LIKE LOWER(?) OR LOWER(COALESCE(modelo, '')) LIKE LOWER(?)
+                        OR CAST(numero_equipo AS TEXT) LIKE ?) ORDER BY numero_equipo""", sucursal, f, f, f);
+        }
     }
 
     public Map<String, Object> equipo(int sucursal, int id) throws SQLException {
-        return Jdbc.uno(EQUIPO + " WHERE id_sucursal = ? AND id_equipo = ?", sucursal, id);
+        try (Connection conexion = ConexionBD.obtenerConexion()) {
+            RentaComputoDAO.liberarVencidas(conexion, sucursal);
+            return Jdbc.uno(conexion, EQUIPO + " WHERE id_sucursal = ? AND id_equipo = ?", sucursal, id);
+        }
     }
 
     public int crearEquipo(int sucursal, int numero, String descripcion, String modelo, LocalDate adquisicion)

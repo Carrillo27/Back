@@ -18,7 +18,8 @@ public class RentaComputoDAO {
             SELECT r.id_renta AS "idRenta", r.id_equipo AS "idEquipo", r.id_venta AS "idVenta",
                    r.hora_inicio AS "horaInicio", r.hora_fin AS "horaFin",
                    r.tarifa_por_hora AS "tarifaPorHora", r.monto_calculado AS "montoCalculado",
-                   r.estado_renta AS "estadoRenta", e.id_sucursal AS "idSucursal",
+                   r.estado_renta AS "estadoRenta", (r.id_venta IS NOT NULL) AS pagada,
+                   e.id_sucursal AS "idSucursal",
                    e.numero_equipo AS "numeroEquipo", e.descripcion, e.modelo,
                    FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - r.hora_inicio)) / 60)
                        AS "tiempoUsoMinutos",
@@ -29,16 +30,46 @@ public class RentaComputoDAO {
             INNER JOIN equipos_computo e ON e.id_equipo = r.id_equipo
             """;
 
+    /** Libera automáticamente las rentas cuyo tiempo ya venció. */
+    public static void liberarVencidas(Connection conexion, int sucursal) throws SQLException {
+        Jdbc.ejecutar(conexion, """
+                UPDATE renta_computo r
+                   SET estado_renta = CASE WHEN r.id_venta IS NOT NULL THEN 'Cobrada' ELSE 'Por cobrar' END
+                  FROM equipos_computo e
+                 WHERE r.id_equipo = e.id_equipo
+                   AND e.id_sucursal = ?
+                   AND r.estado_renta = 'En uso'
+                   AND r.hora_fin IS NOT NULL
+                   AND r.hora_fin <= CURRENT_TIMESTAMP
+                """, sucursal);
+        Jdbc.ejecutar(conexion, """
+                UPDATE equipos_computo e
+                   SET estado_actual = 'Disponible'
+                 WHERE e.id_sucursal = ?
+                   AND e.estado_actual = 'En uso'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM renta_computo r
+                        WHERE r.id_equipo = e.id_equipo AND r.estado_renta = 'En uso'
+                   )
+                """, sucursal);
+    }
+
     public List<Map<String, Object>> activas(int sucursal) throws SQLException {
-        return Jdbc.consultar(PROYECCION
-                + " WHERE e.id_sucursal = ? AND r.estado_renta = 'En uso'"
-                + " ORDER BY e.numero_equipo", sucursal);
+        try (Connection conexion = ConexionBD.obtenerConexion()) {
+            liberarVencidas(conexion, sucursal);
+            return Jdbc.consultar(conexion, PROYECCION
+                    + " WHERE e.id_sucursal = ? AND r.estado_renta = 'En uso'"
+                    + " ORDER BY e.numero_equipo", sucursal);
+        }
     }
 
     public Map<String, Object> actualEquipo(int sucursal, int idEquipo) throws SQLException {
-        return Jdbc.uno(PROYECCION
-                + " WHERE e.id_sucursal = ? AND e.id_equipo = ? AND r.estado_renta = 'En uso'"
-                + " ORDER BY r.hora_inicio DESC LIMIT 1", sucursal, idEquipo);
+        try (Connection conexion = ConexionBD.obtenerConexion()) {
+            liberarVencidas(conexion, sucursal);
+            return Jdbc.uno(conexion, PROYECCION
+                    + " WHERE e.id_sucursal = ? AND e.id_equipo = ? AND r.estado_renta = 'En uso'"
+                    + " ORDER BY r.hora_inicio DESC LIMIT 1", sucursal, idEquipo);
+        }
     }
 
     public Map<String, Object> porId(int sucursal, int idRenta) throws SQLException {
@@ -111,36 +142,79 @@ public class RentaComputoDAO {
         }
     }
 
-    /** Extiende la hora programada y recalcula el importe con la tarifa guardada. */
+    /**
+     * Extiende la hora programada; si la sesión inicial ya fue cobrada, la cierra como 'Cobrada'
+     * y abre una nueva sesión por los minutos adicionales para cobrarlos por separado.
+     */
     public Map<String, Object> ampliar(int sucursal, int idRenta, int minutos) throws SQLException {
         validarMinutos(minutos);
         try (Connection conexion = ConexionBD.obtenerConexion()) {
-            Map<String, Object> actualizada = Jdbc.uno(conexion, """
-                    WITH nuevo AS (
-                        SELECT r.id_renta,
-                               GREATEST(COALESCE(r.hora_fin, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
-                                   + (? * INTERVAL '1 minute') AS fin_nuevo
-                        FROM renta_computo r
-                        INNER JOIN equipos_computo e ON e.id_equipo = r.id_equipo
-                        WHERE r.id_renta = ? AND e.id_sucursal = ? AND r.estado_renta = 'En uso'
-                        FOR UPDATE OF r
-                    )
-                    UPDATE renta_computo r
-                       SET hora_fin = n.fin_nuevo,
-                           monto_calculado = ROUND((r.tarifa_por_hora
-                               * EXTRACT(EPOCH FROM (n.fin_nuevo - r.hora_inicio)) / 3600)::numeric, 0)
-                      FROM nuevo n
-                     WHERE r.id_renta = n.id_renta
-                    RETURNING r.id_renta
-                    """, minutos, idRenta, sucursal);
-            if (actualizada == null) {
-                throw new ApiException(404, "No se encontró una sesión activa para ampliar.");
+            boolean autoCommit = conexion.getAutoCommit();
+            conexion.setAutoCommit(false);
+            try {
+                Map<String, Object> actual = Jdbc.uno(conexion, """
+                        SELECT r.id_equipo AS "idEquipo", r.id_venta AS "idVenta",
+                               r.tarifa_por_hora AS "tarifaPorHora"
+                          FROM renta_computo r
+                         INNER JOIN equipos_computo e ON e.id_equipo = r.id_equipo
+                         WHERE r.id_renta = ? AND e.id_sucursal = ? AND r.estado_renta = 'En uso'
+                         FOR UPDATE OF r
+                        """, idRenta, sucursal);
+                if (actual == null) {
+                    throw new ApiException(404, "No se encontró una sesión activa para ampliar.");
+                }
+                int idResultado = idRenta;
+                if (actual.get("idVenta") == null) {
+                    Jdbc.ejecutar(conexion, """
+                            WITH nuevo AS (
+                                SELECT id_renta,
+                                       GREATEST(COALESCE(hora_fin, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
+                                           + (? * INTERVAL '1 minute') AS fin_nuevo
+                                  FROM renta_computo WHERE id_renta = ?
+                            )
+                            UPDATE renta_computo r
+                               SET hora_fin = n.fin_nuevo,
+                                   monto_calculado = ROUND((r.tarifa_por_hora
+                                       * EXTRACT(EPOCH FROM (n.fin_nuevo - r.hora_inicio)) / 3600)::numeric, 0)
+                              FROM nuevo n WHERE r.id_renta = n.id_renta
+                            """, minutos, idRenta);
+                } else {
+                    BigDecimal tarifa = (BigDecimal) actual.get("tarifaPorHora");
+                    BigDecimal montoExtra = tarifa.multiply(BigDecimal.valueOf(minutos))
+                            .divide(BigDecimal.valueOf(60), 0, RoundingMode.HALF_UP);
+                    Map<String, Object> nueva = Jdbc.uno(conexion, """
+                            WITH anterior AS (
+                                UPDATE renta_computo
+                                   SET estado_renta = 'Cobrada'
+                                 WHERE id_renta = ?
+                                RETURNING id_equipo,
+                                          GREATEST(COALESCE(hora_fin, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
+                                              + (? * INTERVAL '1 minute') AS fin_nuevo
+                            )
+                            INSERT INTO renta_computo
+                                (id_equipo, hora_inicio, hora_fin, tarifa_por_hora, monto_calculado, estado_renta)
+                            SELECT id_equipo, CURRENT_TIMESTAMP, fin_nuevo, ?, ?, 'En uso'
+                              FROM anterior
+                            RETURNING id_renta AS "idRenta"
+                            """, idRenta, minutos, tarifa, montoExtra);
+                    idResultado = ((Number) nueva.get("idRenta")).intValue();
+                }
+                conexion.commit();
+                return porId(sucursal, idResultado);
+            } catch (SQLException | RuntimeException error) {
+                try {
+                    conexion.rollback();
+                } catch (SQLException rollback) {
+                    error.addSuppressed(rollback);
+                }
+                throw error;
+            } finally {
+                conexion.setAutoCommit(autoCommit);
             }
-            return porId(sucursal, idRenta);
         }
     }
 
-    /** Finaliza la sesión, conserva el importe contratado y libera el equipo. */
+    /** Finaliza la sesión, conserva el estado de cobro y libera el equipo. */
     public Map<String, Object> terminar(int sucursal, int idRenta) throws SQLException {
         try (Connection conexion = ConexionBD.obtenerConexion()) {
             boolean autoCommit = conexion.getAutoCommit();
@@ -150,7 +224,7 @@ public class RentaComputoDAO {
                         UPDATE renta_computo r
                            SET hora_fin = CASE WHEN r.hora_fin IS NULL OR r.hora_fin > CURRENT_TIMESTAMP
                                                THEN CURRENT_TIMESTAMP ELSE r.hora_fin END,
-                               estado_renta = 'Por cobrar'
+                               estado_renta = CASE WHEN r.id_venta IS NOT NULL THEN 'Cobrada' ELSE 'Por cobrar' END
                          FROM equipos_computo e
                         WHERE r.id_renta = ? AND e.id_equipo = r.id_equipo
                           AND e.id_sucursal = ? AND r.estado_renta = 'En uso'

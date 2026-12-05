@@ -52,6 +52,21 @@ public class VentaDAO {
             List<LineaTicket> lineas,
             List<LineaServicioTicket> servicios
     ) throws SQLException {
+        return registrarVenta(idSucursal, idUsuario, idMetodoPago, total, montoRecibido, folioPago,
+                lineas, servicios, List.of());
+    }
+
+    public int registrarVenta(
+            int idSucursal,
+            int idUsuario,
+            int idMetodoPago,
+            BigDecimal total,
+            BigDecimal montoRecibido,
+            String folioPago,
+            List<LineaTicket> lineas,
+            List<LineaServicioTicket> servicios,
+            List<Integer> idRentas
+    ) throws SQLException {
 
         BigDecimal totalCalculado = ValidacionVenta.validar(
                 idSucursal, idUsuario, idMetodoPago, total, montoRecibido, lineas, servicios);
@@ -129,7 +144,10 @@ public class VentaDAO {
                     );
                 }
 
-                // 8. Confirmar toda la operación.
+                // 8. Vincular las sesiones de cómputo cobradas en este ticket.
+                marcarRentasCobradas(conexion, idSucursal, idVenta, idRentas);
+
+                // 9. Confirmar toda la operación.
                 conexion.commit();
                 return idVenta;
             } catch (SQLException | RuntimeException e) {
@@ -467,6 +485,57 @@ public class VentaDAO {
                         + "el ingreso de la venta en caja."
                 );
             }
+        }
+    }
+
+    private void marcarRentasCobradas(Connection conexion, int idSucursal, int idVenta, List<Integer> idRentas)
+            throws SQLException {
+        if (idRentas == null || idRentas.isEmpty()) return;
+        String sql = """
+                UPDATE renta_computo r
+                   SET id_venta = ?,
+                       estado_renta = CASE
+                           WHEN r.estado_renta = 'En uso'
+                            AND (r.hora_fin IS NULL OR r.hora_fin > CURRENT_TIMESTAMP)
+                           THEN 'En uso'
+                           ELSE 'Cobrada'
+                       END
+                 FROM equipos_computo e
+                WHERE r.id_renta = ?
+                  AND e.id_equipo = r.id_equipo
+                  AND e.id_sucursal = ?
+                  AND r.id_venta IS NULL
+                  AND r.estado_renta IN ('En uso', 'Por cobrar')
+                RETURNING r.id_equipo AS "idEquipo"
+                """;
+        try (PreparedStatement ps = conexion.prepareStatement(sql)) {
+            for (Integer idRenta : idRentas) {
+                if (idRenta == null || idRenta <= 0) {
+                    throw new SQLException("La sesión de cómputo no es válida.");
+                }
+                ps.setInt(1, idVenta);
+                ps.setInt(2, idRenta);
+                ps.setInt(3, idSucursal);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new SQLException("La sesión de cómputo ya fue cobrada o no está disponible.");
+                    }
+                }
+            }
+        }
+        String liberar = """
+                UPDATE equipos_computo e
+                   SET estado_actual = 'Disponible'
+                 WHERE e.id_sucursal = ?
+                   AND e.estado_actual = 'En uso'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM renta_computo r
+                        WHERE r.id_equipo = e.id_equipo AND r.estado_renta = 'En uso'
+                   )
+                """;
+        try (PreparedStatement ps = conexion.prepareStatement(liberar)) {
+            ps.setInt(1, idSucursal);
+            ps.executeUpdate();
         }
     }
 }

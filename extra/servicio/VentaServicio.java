@@ -31,8 +31,22 @@ public class VentaServicio {
     public Map<String, Object> registrar(Usuario usuario, List<Detalle> detalles,
             List<ServicioDetalle> servicios, int idMetodoPago, String folioPago,
             BigDecimal recibido, BigDecimal totalEsperado) throws SQLException {
+        return registrar(usuario, detalles, servicios, List.of(), idMetodoPago, folioPago, recibido, totalEsperado);
+    }
+
+    public Map<String, Object> registrar(Usuario usuario, List<Detalle> detalles,
+            List<ServicioDetalle> servicios, List<Integer> idRentas, int idMetodoPago, String folioPago,
+            BigDecimal recibido, BigDecimal totalEsperado) throws SQLException {
         if (detalles.size() + servicios.size() < 1 || detalles.size() + servicios.size() > 200) {
             throw new IllegalArgumentException("El ticket debe tener de 1 a 200 conceptos.");
+        }
+        var rentasUnicas = new HashSet<Integer>();
+        if (idRentas != null) {
+            for (Integer idRenta : idRentas) {
+                if (idRenta == null || idRenta <= 0 || !rentasUnicas.add(idRenta)) {
+                    throw new IllegalArgumentException("Revisa las sesiones de cómputo en el ticket.");
+                }
+            }
         }
         var ids = new HashSet<Integer>();
         var lineas = new ArrayList<LineaTicket>();
@@ -82,7 +96,7 @@ public class VentaServicio {
             throw new IllegalArgumentException("El precio cambió. Actualiza el ticket antes de cobrar.");
         }
         int id = new VentaDAO().registrarVenta(usuario.getIdSucursal(), usuario.getIdUsuario(),
-                idMetodoPago, total, recibido, folioPago, lineas, lineasServicios);
+                idMetodoPago, total, recibido, folioPago, lineas, lineasServicios, idRentas);
         return Map.of("idVenta", id, "total", total, "recibido", recibido,
                 "cambio", recibido.subtract(total), "mensaje", "Venta registrada correctamente.");
     }

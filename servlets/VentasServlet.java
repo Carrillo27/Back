@@ -88,11 +88,22 @@ public class VentasServlet extends JsonServlet {
                             cantidad.bigDecimalValue()));
                 }
             }
+            List<Integer> rentas = new ArrayList<>();
+            if (body.get("rentas") instanceof JsonArray rentasJson) {
+                for (var valor : rentasJson) {
+                    if (!(valor instanceof JsonNumber numero)) throw new ApiException(400, "Renta inválida.");
+                    try {
+                        rentas.add(numero.intValueExact());
+                    } catch (ArithmeticException ignored) {
+                        throw new ApiException(400, "Renta inválida.");
+                    }
+                }
+            }
             int idMetodoPago = body.containsKey("idMetodoPago")
                     ? EntradaJson.entero(body, "idMetodoPago") : 2;
             String folioPago = EntradaJson.textoOpcional(body, "folioPago", 100);
             ok(response, new VentaServicio().registrar(SesionServlet.usuario(request), detalles, servicios,
-                    idMetodoPago, folioPago,
+                    rentas, idMetodoPago, folioPago,
                     EntradaJson.importe(body, "recibido", false), EntradaJson.importe(body, "totalEsperado", true)));
         } catch (Exception ex) {
             manejarError(response, ex);
