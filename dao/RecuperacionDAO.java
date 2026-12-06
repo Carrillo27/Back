@@ -1,6 +1,7 @@
 package dao;
 
 import extra.config.ConexionBD;
+import extra.config.ConfiguracionServidor;
 import extra.http.ApiException;
 import extra.seguridad.CifradoDatos;
 import extra.servicio.CorreoResend;
@@ -20,9 +21,11 @@ public final class RecuperacionDAO {
     private RecuperacionDAO() { }
 
     public static void solicitar(String username) throws SQLException {
+        String email = ConfiguracionServidor.obtener("PAPELERIA_RECOVERY_EMAIL", "").trim();
+        if (email.isBlank()) {
+            throw new ApiException(503, "El correo de recuperación no está configurado. Falta PAPELERIA_RECOVERY_EMAIL en el backend.");
+        }
         try (Connection conexion = ConexionBD.obtenerConexion()) {
-            String email = System.getenv("PAPELERIA_RECOVERY_EMAIL");
-            if (email == null || email.isBlank()) return;
             int id = 0;
             try (PreparedStatement ps = conexion.prepareStatement(
                     "SELECT id_usuario FROM usuarios WHERE username_busqueda = ? AND activo = true")) {

@@ -13,10 +13,15 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends curl unzip \
  && rm -rf /var/lib/apt/lists/*
 
+# GlassFish usa su propio truststore: agregar las CA de Java sin quitar sus certificados internos.
 RUN curl -fsSL -o /tmp/gf.zip https://repo1.maven.org/maven2/org/glassfish/main/distributions/web/8.0.0/web-8.0.0.zip \
  && unzip -q /tmp/gf.zip -d /opt \
  && rm /tmp/gf.zip \
  && sed -i 's/-Xmx512m/-Xmx192m/g' /opt/glassfish8/glassfish/domains/domain1/config/domain.xml \
+ && "$JAVA_HOME/bin/keytool" -importkeystore -noprompt \
+      -srckeystore "$JAVA_HOME/lib/security/cacerts" -srcstorepass changeit \
+      -destkeystore /opt/glassfish8/glassfish/domains/domain1/config/cacerts.p12 \
+      -deststoretype PKCS12 -deststorepass changeit \
  && useradd --system --home /opt/glassfish8 glassfish \
  && chown -R glassfish /opt/glassfish8
 
