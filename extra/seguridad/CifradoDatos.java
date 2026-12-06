@@ -1,5 +1,6 @@
 package extra.seguridad;
 
+import extra.config.ConfiguracionServidor;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -61,7 +62,7 @@ public final class CifradoDatos {
 
     // Adaptación a los campos y consultas existentes de la aplicación.
     private static byte[] clave() {
-        String clave = System.getenv("PAPELERIA_AES_KEY_BASE64");
+        String clave = ConfiguracionServidor.obtener("PAPELERIA_AES_KEY_BASE64", null);
         if (clave == null || clave.isBlank()) throw new IllegalStateException("Falta la clave de cifrado del servidor.");
         return Base64.getDecoder().decode(clave);
     }

@@ -1,0 +1,36 @@
+CONEXION A LA BASE PROPIA DE PAPELERIA SOL
+
+Base: papeleria_sol
+Usuario PostgreSQL: papeleria_admin
+Servidor: dpg-dca6tp97lnhs73aho850-a.oregon-postgres.render.com
+La conexion JDBC usa sslmode=require.
+
+Render
+Configurar en el servicio WEB las variables que aparecen en render.env.example.
+La contrasena y la clave AES se guardan en Environment, nunca en el repositorio.
+Usar la clave AES nueva con la que se inicializo esta base; no generar otra.
+La plantilla render.env.example contiene marcadores, no credenciales reales.
+Guardar las variables nuevas y desplegar la version actualizada del backend.
+Conservar PAPELERIA_FRONTEND_ORIGINS y los ajustes de cookies existentes.
+
+Laptop
+El perfil privado predeterminado es:
+%USERPROFILE%\.papeleria\bank-render-nueva.properties
+Admite las mismas claves PAPELERIA_* de Render.
+PAPELERIA_CONFIG_FILE permite elegir otro archivo privado.
+Las variables de entorno tienen prioridad sobre el archivo. Por eso, utilizar
+el script de arranque, que carga el perfil nuevo en el proceso de GlassFish y
+evita heredar la contrasena de la base anterior desde una consola antigua.
+
+Desde la carpeta Bank:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\extra\herramientas\iniciar-nueva-base.ps1 -Compilar
+
+El script compila, reinicia exclusivamente el dominio papeleria2 y despliega el WAR.
+No cambia las variables globales de Windows ni los otros dominios de GlassFish.
+La aplicacion local se publica en http://localhost:9080/papeleria-api
+
+Prerequisito
+La nueva base debe contener seguridad_cifrado y el administrador inicial.
+Una estructura de 49 tablas sin esos registros no permite iniciar la aplicacion.
+La inicializacion se realiza con el script 03-inicializar-base.ps1 preparado
+en Documents\Respaldos-Render\preparacion-nueva-base-20261205.

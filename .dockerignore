@@ -3,3 +3,12 @@ extra/target
 extra/herramientas
 CLAUDE.md
 *.odt
+
+# Configuracion privada: nunca debe incorporarse a la imagen
+.env
+.env.*
+**/.env
+**/.env.*
+**/bank-render*.properties
+**/*-privado.env
+**/clave-aes.txt

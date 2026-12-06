@@ -8,6 +8,8 @@ target/
 .env.*
 clave-aes.txt
 bank-render.properties
+bank-render-nueva.properties
+*-privado.env
 
 # Archivos de configuracion local
 *.log
