@@ -1,6 +1,7 @@
 package dao;
 
 import extra.config.ConexionBD;
+import extra.http.ApiException;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -28,9 +29,8 @@ public class ProductoAdminDAO {
         String f = "%" + (busqueda == null ? "" : busqueda.trim()) + "%";
         return Jdbc.consultar(PRODUCTO + " " + """
                  WHERE (LOWER(p.nombre) LIKE LOWER(?) OR p.codigo_barras LIKE ?)
-                   AND p.activo = true
                    AND (CAST(? AS INTEGER) IS NULL OR p.id_categoria = CAST(? AS INTEGER))
-                 ORDER BY p.nombre""", sucursal, f, f, categoria, categoria);
+                 ORDER BY p.activo DESC, p.nombre""", sucursal, f, f, categoria, categoria);
     }
 
     public Map<String, Object> obtener(int sucursal, int id) throws SQLException {
@@ -42,6 +42,7 @@ public class ProductoAdminDAO {
         try (Connection c = ConexionBD.obtenerConexion()) {
             c.setAutoCommit(false);
             try {
+                validarNombreUnico(c, nombre, null);
                 int id = (Integer) Jdbc.uno(c, """
                         INSERT INTO productos (id_categoria, codigo_barras, nombre, precio_compra, precio_venta, activo)
                         VALUES (?, ?, ?, ?, ?, true) RETURNING id_producto AS id""",
@@ -60,10 +61,11 @@ public class ProductoAdminDAO {
     }
 
     public boolean actualizar(int sucursal, int id, int categoria, String codigo, String nombre, BigDecimal compra,
-            BigDecimal venta, int minimo, Integer proveedor) throws SQLException {
+            BigDecimal venta, int stock, int minimo, Integer proveedor) throws SQLException {
         try (Connection c = ConexionBD.obtenerConexion()) {
             c.setAutoCommit(false);
             try {
+                validarNombreUnico(c, nombre, id);
                 int filas = Jdbc.ejecutar(c, """
                         UPDATE productos SET id_categoria = ?, codigo_barras = ?, nombre = ?,
                             precio_compra = ?, precio_venta = ? WHERE id_producto = ?""",
@@ -72,12 +74,13 @@ public class ProductoAdminDAO {
                     c.rollback();
                     return false;
                 }
-                // Si la sucursal aún no tiene fila de inventario se crea sin existencias.
                 Jdbc.ejecutar(c, """
                         INSERT INTO inventario_sucursal (id_sucursal, id_producto, stock_actual, stock_minimo)
-                        VALUES (?, ?, 0, ?)
-                        ON CONFLICT (id_sucursal, id_producto) DO UPDATE SET stock_minimo = EXCLUDED.stock_minimo""",
-                        sucursal, id, minimo);
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT (id_sucursal, id_producto) DO UPDATE
+                        SET stock_actual = EXCLUDED.stock_actual,
+                            stock_minimo = EXCLUDED.stock_minimo""",
+                        sucursal, id, stock, minimo);
                 asignarProveedor(c, id, proveedor);
                 c.commit();
                 return true;
@@ -85,6 +88,18 @@ public class ProductoAdminDAO {
                 deshacer(c, e);
                 throw e;
             }
+        }
+    }
+
+    private static void validarNombreUnico(Connection c, String nombre, Integer idExcluir) throws SQLException {
+        String sql = idExcluir == null
+                ? "SELECT 1 AS existe FROM productos WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?)) LIMIT 1"
+                : "SELECT 1 AS existe FROM productos WHERE LOWER(TRIM(nombre)) = LOWER(TRIM(?)) AND id_producto <> ? LIMIT 1";
+        Map<String, Object> duplicado = idExcluir == null
+                ? Jdbc.uno(c, sql, nombre)
+                : Jdbc.uno(c, sql, nombre, idExcluir);
+        if (duplicado != null) {
+            throw new ApiException(409, "Ya existe un producto con ese nombre.");
         }
     }
 

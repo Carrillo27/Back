@@ -74,7 +74,7 @@ public class ProductosServlet extends JsonServlet {
                 Respuestas.encontrado(admin.actualizar(sucursal, id, EntradaJson.entero(b, "idCategoria"),
                         EntradaJson.texto(b, "codigoBarras", 50), EntradaJson.texto(b, "nombre", 150),
                         EntradaJson.importe(b, "precioCompra", false), EntradaJson.importe(b, "precioVenta", true),
-                        cantidad(b, "stockMinimo"), proveedor(b)));
+                        cantidad(b, "stockActual"), cantidad(b, "stockMinimo"), proveedor(b)));
             } else {
                 json(response, HttpServletResponse.SC_NOT_FOUND, Map.of("mensaje", "La ruta solicitada no existe."));
                 return;
