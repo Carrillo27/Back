@@ -1,5 +1,7 @@
 package modelos;
 
+import java.util.List;
+
 public class Usuario implements java.io.Serializable {
     private static final long serialVersionUID = 1L;
 
@@ -15,6 +17,15 @@ public class Usuario implements java.io.Serializable {
     private String apellidoPaterno;
     private String apellidoMaterno;
     private boolean activo;
+    private List<String> permisos;
+
+    public List<String> getPermisos() {
+        return permisos;
+    }
+
+    public void setPermisos(List<String> permisos) {
+        this.permisos = permisos;
+    }
 
     public int getIdUsuario() {
         return idUsuario;

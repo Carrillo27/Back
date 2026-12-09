@@ -1,9 +1,11 @@
 package servlets;
 
+import dao.AdministracionDAO;
 import extra.http.ApiException;
 import extra.http.Respuestas;
 import extra.http.SesionServlet;
 
+import modelos.Usuario;
 import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
@@ -15,6 +17,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -106,6 +109,63 @@ public abstract class JsonServlet extends HttpServlet {
         response.setHeader("X-Content-Type-Options", "nosniff");
         validarCabeceraEscritura(request);
         validarSesion(request);
+        validarPermisos(request);
+    }
+
+    /** Verifica los permisos asignados al rol del usuario autenticado por ruta y método HTTP. */
+    private void validarPermisos(HttpServletRequest request) {
+        String servlet = request.getServletPath();
+        String metodo = request.getMethod();
+        if ("/api/salud".equals(servlet) || "/api/auth".equals(servlet)
+                || "/api/codigos-acceso".equals(servlet)
+                || "OPTIONS".equalsIgnoreCase(metodo) || "HEAD".equalsIgnoreCase(metodo)) {
+            return;
+        }
+        String path = request.getPathInfo() == null ? "" : request.getPathInfo();
+        String[] requeridos = permisosRequeridos(servlet, path, metodo);
+        if (requeridos.length == 0) return;
+
+        Usuario usuario = SesionServlet.usuario(request);
+        List<String> otorgados;
+        try {
+            otorgados = AdministracionDAO.clavesPermisosDeRol(usuario.getIdRol());
+        } catch (SQLException ex) {
+            throw new ApiException(HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+                    "No fue posible verificar los permisos de la sesión.");
+        }
+        boolean autorizado = java.util.Arrays.stream(requeridos).anyMatch(otorgados::contains);
+        if (!autorizado) {
+            throw new ApiException(HttpServletResponse.SC_FORBIDDEN,
+                    "No tienes permiso para acceder a este módulo.");
+        }
+    }
+
+    private static String[] permisosRequeridos(String servlet, String path, String metodo) {
+        boolean lectura = "GET".equalsIgnoreCase(metodo);
+        return switch (servlet) {
+            case "/api/ventas" -> lectura
+                    ? new String[] { "reportes.ver" }
+                    : "POST".equalsIgnoreCase(metodo)
+                        ? new String[] { "ventas.cobrar" }
+                        : new String[] { "ventas.cobrar", "reportes.ver" };
+            case "/api/renta-computo" -> new String[] { "ventas.cobrar" };
+            case "/api/caja" -> new String[] { "corte_caja.ver" };
+            case "/api/reportes" -> new String[] { "reportes.ver" };
+            case "/api/productos" -> lectura && !"/administracion".equals(path) && !path.startsWith("/administracion/")
+                    ? new String[] { "ventas.cobrar", "inventario.ver" }
+                    : new String[] { "inventario.ver" };
+            case "/api/servicios" -> lectura
+                    ? new String[] { "servicios.configurar", "ventas.cobrar" }
+                    : new String[] { "servicios.configurar" };
+            case "/api/proveedores" -> new String[] { "proveedores.ver" };
+            case "/api/categorias" -> lectura
+                    ? new String[] { "usuarios.administrar", "inventario.ver" }
+                    : new String[] { "usuarios.administrar" };
+            case "/api/metodos-pago", "/api/equipos" -> lectura
+                    ? new String[] { "usuarios.administrar", "ventas.cobrar" }
+                    : new String[] { "usuarios.administrar" };
+            default -> new String[] { "usuarios.administrar" };
+        };
     }
 
     protected void metodoNoPermitido(HttpServletResponse response, String metodo) throws IOException {

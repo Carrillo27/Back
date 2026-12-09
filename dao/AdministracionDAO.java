@@ -6,6 +6,7 @@ import extra.seguridad.CifradoDatos;
 import extra.config.ConexionBD;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -173,6 +174,26 @@ public class AdministracionDAO {
         return Jdbc.consultar("""
                 SELECT p.id_permiso AS "idPermiso", p.clave, p.descripcion FROM roles_permisos rp
                 INNER JOIN permisos p ON p.id_permiso = rp.id_permiso WHERE rp.id_rol = ? ORDER BY p.clave""", rol);
+    }
+
+    /** Devuelve las claves de permiso asignadas al rol; Administrador siempre conserva usuarios.administrar. */
+    public static List<String> clavesPermisosDeRol(int idRol) throws SQLException {
+        Map<String, Object> rol = Jdbc.uno("SELECT nombre FROM roles WHERE id_rol = ?", idRol);
+        List<Map<String, Object>> filas = Jdbc.consultar("""
+                SELECT p.clave
+                FROM roles_permisos rp
+                INNER JOIN permisos p ON p.id_permiso = rp.id_permiso
+                WHERE rp.id_rol = ?
+                ORDER BY p.clave""", idRol);
+        List<String> claves = new ArrayList<>(filas.size() + 1);
+        for (Map<String, Object> fila : filas) {
+            claves.add(String.valueOf(fila.get("clave")));
+        }
+        if (rol != null && "Administrador".equalsIgnoreCase(String.valueOf(rol.get("nombre")))
+                && !claves.contains("usuarios.administrar")) {
+            claves.add("usuarios.administrar");
+        }
+        return claves;
     }
 
     /** Reemplaza todos los permisos del rol en una sola transacción. */

@@ -4,6 +4,7 @@ import extra.http.ApiException;
 import extra.http.EntradaJson;
 import extra.http.SesionServlet;
 
+import dao.AdministracionDAO;
 import dao.UsuarioDAO;
 import modelos.Usuario;
 import jakarta.json.JsonObject;
@@ -23,7 +24,9 @@ public class AccesoServlet extends JsonServlet {
             if ("/api/salud".equals(request.getServletPath())) {
                 ok(response, Map.of("estado", "ok", "aplicacion", "Papeleria Sol API"));
             } else if ("/me".equals(request.getPathInfo())) {
-                ok(response, SesionServlet.usuario(request));
+                Usuario actual = SesionServlet.usuario(request);
+                actual.setPermisos(AdministracionDAO.clavesPermisosDeRol(actual.getIdRol()));
+                ok(response, actual);
             } else {
                 json(response, HttpServletResponse.SC_NOT_FOUND, Map.of("mensaje", "La ruta solicitada no existe."));
             }
@@ -53,6 +56,8 @@ public class AccesoServlet extends JsonServlet {
             throw new ApiException(HttpServletResponse.SC_UNAUTHORIZED, "Usuario o contraseña incorrectos.");
         }
         if (request.getSession(false) != null) request.getSession(false).invalidate();
+
+        usuario.setPermisos(AdministracionDAO.clavesPermisosDeRol(usuario.getIdRol()));
         var sesion = request.getSession(true);
         sesion.setAttribute(SesionServlet.USUARIO, usuario);
         request.changeSessionId();
@@ -86,6 +91,7 @@ public class AccesoServlet extends JsonServlet {
 
     private void salir(HttpServletRequest request, HttpServletResponse response) throws IOException {
         if (request.getSession(false) != null) request.getSession(false).invalidate();
+
         ok(response, Map.of("mensaje", "Sesión cerrada."));
     }
 
