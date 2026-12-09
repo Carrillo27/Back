@@ -141,20 +141,26 @@ public class AdministracionDAO {
     }
 
     /**
-     * Crea los permisos estándar que faltan (mismo contenido que database/004-permisos.sql).
-     * Así la pantalla de roles funciona aunque nadie haya ejecutado ese script.
+     * Crea los permisos base de los módulos laterales que falten en la base de datos.
      */
+    private static final String SQL_ASEGURAR_PERMISOS = """
+            INSERT INTO permisos (clave, descripcion)
+            SELECT v.clave, v.descripcion FROM (VALUES
+                ('ventas.cobrar',        'Caja y equipos de cómputo'),
+                ('servicios.configurar', 'Servicios'),
+                ('corte_caja.ver',       'Corte de caja'),
+                ('reportes.ver',         'Reportes'),
+                ('inventario.ver',       'Productos'),
+                ('usuarios.administrar', 'Administración'),
+                ('proveedores.ver',      'Proveedores'),
+                ('reportes.generar',     'Generar reportes'),
+                ('tickets.generar',      'Generar tickets'),
+                ('productos.eliminar',   'Eliminar productos')
+            ) AS v(clave, descripcion)
+            WHERE NOT EXISTS (SELECT 1 FROM permisos p WHERE p.clave = v.clave)""";
+
     private void asegurarPermisosBase() throws SQLException {
-        Jdbc.ejecutar("""
-                INSERT INTO permisos (clave, descripcion)
-                SELECT v.clave, v.descripcion FROM (VALUES
-                    ('ventas.cobrar',        'Registrar ventas y cobrar'),
-                    ('inventario.ver',       'Ver inventario / catálogo de productos'),
-                    ('servicios.configurar', 'Configurar servicios e impresiones'),
-                    ('reportes.ver',         'Ver reportes financieros y corte de caja'),
-                    ('usuarios.administrar', 'Administrar usuarios')
-                ) AS v(clave, descripcion)
-                WHERE NOT EXISTS (SELECT 1 FROM permisos p WHERE p.clave = v.clave)""");
+        Jdbc.ejecutar(SQL_ASEGURAR_PERMISOS);
     }
 
     public List<Map<String, Object>> permisos() throws SQLException {
@@ -174,6 +180,17 @@ public class AdministracionDAO {
         try (Connection conexion = ConexionBD.obtenerConexion()) {
             conexion.setAutoCommit(false);
             try {
+                Map<String, Object> infoRol = Jdbc.uno(conexion,
+                        "SELECT nombre FROM roles WHERE id_rol = ?", rol);
+                if (infoRol != null && "Administrador".equalsIgnoreCase(String.valueOf(infoRol.get("nombre")))) {
+                    Jdbc.ejecutar(conexion, SQL_ASEGURAR_PERMISOS);
+                    Map<String, Object> permAdmin = Jdbc.uno(conexion,
+                            "SELECT id_permiso AS id FROM permisos WHERE clave = 'usuarios.administrar'");
+                    if (permAdmin != null && !permisos.contains(((Number) permAdmin.get("id")).intValue())) {
+                        throw new ApiException(400,
+                                "El rol Administrador debe conservar el acceso al módulo de Administración.");
+                    }
+                }
                 Jdbc.ejecutar(conexion, "DELETE FROM roles_permisos WHERE id_rol = ?", rol);
                 for (int permiso : permisos) {
                     Jdbc.ejecutar(conexion, "INSERT INTO roles_permisos (id_rol, id_permiso) VALUES (?, ?)",
