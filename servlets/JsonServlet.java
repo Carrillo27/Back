@@ -126,6 +126,19 @@ public abstract class JsonServlet extends HttpServlet {
         if (requeridos.length == 0) return;
 
         Usuario usuario = SesionServlet.usuario(request);
+        if ("/api/roles".equals(servlet) && !lectura(metodo)) {
+            String rolActual;
+            try {
+                rolActual = AdministracionDAO.nombreDeRol(usuario.getIdRol());
+            } catch (SQLException ex) {
+                throw new ApiException(HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+                        "No fue posible verificar el rol de la sesión.");
+            }
+            if (!"Administrador".equalsIgnoreCase(rolActual)) {
+                throw new ApiException(HttpServletResponse.SC_FORBIDDEN,
+                        "Solo el rol Administrador puede crear, editar o eliminar roles.");
+            }
+        }
         List<String> otorgados;
         try {
             otorgados = AdministracionDAO.clavesPermisosDeRol(usuario.getIdRol());
@@ -138,6 +151,10 @@ public abstract class JsonServlet extends HttpServlet {
             throw new ApiException(HttpServletResponse.SC_FORBIDDEN,
                     "No tienes permiso para acceder a este módulo.");
         }
+    }
+
+    private static boolean lectura(String metodo) {
+        return "GET".equalsIgnoreCase(metodo);
     }
 
     private static String[] permisosRequeridos(String servlet, String path, String metodo) {

@@ -25,6 +25,7 @@ public class AccesoServlet extends JsonServlet {
                 ok(response, Map.of("estado", "ok", "aplicacion", "Papeleria Sol API"));
             } else if ("/me".equals(request.getPathInfo())) {
                 Usuario actual = SesionServlet.usuario(request);
+                actual.setRol(AdministracionDAO.nombreDeRol(actual.getIdRol()));
                 actual.setPermisos(AdministracionDAO.clavesPermisosDeRol(actual.getIdRol()));
                 ok(response, actual);
             } else {

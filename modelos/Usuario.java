@@ -17,7 +17,16 @@ public class Usuario implements java.io.Serializable {
     private String apellidoPaterno;
     private String apellidoMaterno;
     private boolean activo;
+    private String rol;
     private List<String> permisos;
+
+    public String getRol() {
+        return rol;
+    }
+
+    public void setRol(String rol) {
+        this.rol = rol;
+    }
 
     public List<String> getPermisos() {
         return permisos;

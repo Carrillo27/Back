@@ -34,12 +34,13 @@ public class UsuarioDAO {
             throws SQLException {
 
         String sql = """
-            SELECT id_usuario, id_rol, id_sucursal,
-                   username, nombres, apellido_paterno,
-                   apellido_materno, activo, password_hash
-            FROM usuarios
-            WHERE username_busqueda = ?
-              AND activo = true
+            SELECT u.id_usuario, u.id_rol, r.nombre AS rol, u.id_sucursal,
+                   u.username, u.nombres, u.apellido_paterno,
+                   u.apellido_materno, u.activo, u.password_hash
+            FROM usuarios u
+            INNER JOIN roles r ON r.id_rol = u.id_rol
+            WHERE u.username_busqueda = ?
+              AND u.activo = true
             """;
         try (Connection conexion = ConexionBD.obtenerConexion();
              PreparedStatement ps = conexion.prepareStatement(sql)) {
@@ -61,6 +62,7 @@ public class UsuarioDAO {
 
                     usuario.setIdUsuario(rs.getInt("id_usuario"));
                     usuario.setIdRol(rs.getInt("id_rol"));
+                    usuario.setRol(rs.getString("rol"));
                     usuario.setIdSucursal(rs.getInt("id_sucursal"));
                     usuario.setUsername(CifradoDatos.descifrar(rs.getString("username"), "usuarios.username"));
                     usuario.setNombres(CifradoDatos.descifrar(rs.getString("nombres"), "usuarios.nombres"));

@@ -81,6 +81,13 @@ public class AdministracionDAO {
 
     public boolean actualizarRol(int id, String nombre) throws SQLException {
         String nombreBase = nombreRol(nombre);
+        Map<String, Object> actual = Jdbc.uno("SELECT nombre FROM roles WHERE id_rol = ?", id);
+        if (actual == null) return false;
+        String nombreActual = String.valueOf(actual.get("nombre"));
+        if (("Administrador".equalsIgnoreCase(nombreActual) || "Trabajador".equalsIgnoreCase(nombreActual))
+                && !nombreActual.equalsIgnoreCase(nombreBase)) {
+            throw new ApiException(409, "Los roles Administrador y Trabajador no se pueden renombrar.");
+        }
         if (Jdbc.uno("SELECT id_rol FROM roles WHERE lower(nombre) = lower(?) AND id_rol <> ?", nombreBase, id) != null) {
             throw new ApiException(409, "Ese rol ya existe.");
         }
@@ -89,9 +96,12 @@ public class AdministracionDAO {
 
     private static String nombreRol(String nombre) {
         String valor = nombre == null ? "" : nombre.trim();
+        if (valor.length() < 2 || valor.length() > 50) {
+            throw new ApiException(400, "El nombre del rol debe tener entre 2 y 50 caracteres.");
+        }
         if ("Administrador".equalsIgnoreCase(valor)) return "Administrador";
         if ("Trabajador".equalsIgnoreCase(valor)) return "Trabajador";
-        throw new ApiException(400, "Solo se permiten los roles Administrador y Trabajador.");
+        return valor;
     }
 
     /** Garantiza que una instalación existente tenga los dos roles operativos. */
@@ -194,6 +204,11 @@ public class AdministracionDAO {
             claves.add("usuarios.administrar");
         }
         return claves;
+    }
+
+    public static String nombreDeRol(int idRol) throws SQLException {
+        Map<String, Object> rol = Jdbc.uno("SELECT nombre FROM roles WHERE id_rol = ?", idRol);
+        return rol == null ? null : String.valueOf(rol.get("nombre"));
     }
 
     /** Reemplaza todos los permisos del rol en una sola transacción. */
