@@ -35,9 +35,14 @@ import java.util.logging.Logger;
 public final class AnalisisReportesIA {
     private static final Logger LOGGER = Logger.getLogger(AnalisisReportesIA.class.getName());
     private static final String MODELO_POR_DEFECTO = "gemini-3.1-flash-lite";
+    private static final List<String> MODELOS_RESPALDO = List.of(
+            "gemini-2.5-flash-lite",
+            "gemini-3-flash"
+    );
     private static final String URL_BASE_POR_DEFECTO = "https://generativelanguage.googleapis.com/v1beta/models";
     private static final HttpClient CLIENTE = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(8))
             .build();
 
     private static final String INSTRUCCIONES_SISTEMA = """
@@ -77,54 +82,83 @@ public final class AnalisisReportesIA {
 
         String baseUrl = ConfiguracionServidor.obtener("GEMINI_API_URL", URL_BASE_POR_DEFECTO).trim();
         if (baseUrl.endsWith("/")) baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
-        String endpoint = baseUrl + "/" + modelo + ":generateContent";
 
         String payloadDatos = construirJsonMetricas(sucursal, desde, hasta, resumen, metodosPago, topProductos, stockBajo);
         String cuerpoPeticion = construirCuerpoGemini(payloadDatos);
 
-        try {
-            HttpRequest solicitud = HttpRequest.newBuilder(URI.create(endpoint))
-                    .timeout(Duration.ofSeconds(25))
-                    .header("Content-Type", "application/json; charset=UTF-8")
-                    .header("x-goog-api-key", apiKey)
-                    .POST(HttpRequest.BodyPublishers.ofString(cuerpoPeticion, StandardCharsets.UTF_8))
-                    .build();
-
-            HttpResponse<String> respuesta = CLIENTE.send(solicitud, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (respuesta.statusCode() < 200 || respuesta.statusCode() >= 300) {
-                LOGGER.log(Level.WARNING, "Gemini API devolvió estado HTTP {0}", respuesta.statusCode());
-                String aviso = respuesta.statusCode() == 429
-                        ? "Se alcanzó el límite temporal de consultas de Gemini; se muestra el resumen automático."
-                        : "No fue posible consultar Gemini en este momento (HTTP " + respuesta.statusCode() + "); se muestra el resumen automático.";
-                return respaldo(sucursal, desde, hasta, resumen, metodosPago, topProductos, stockBajo, aviso);
-            }
-
-            Map<String, Object> resultadoIA = extraerRespuesta(respuesta.body(), modelo);
-            if (resultadoIA != null) return resultadoIA;
-
-            return respaldo(
-                    sucursal, desde, hasta, resumen, metodosPago, topProductos, stockBajo,
-                    "La respuesta de Gemini tuvo un formato inesperado; se muestra el resumen automático."
-            );
-        } catch (HttpTimeoutException ex) {
-            LOGGER.log(Level.WARNING, "Tiempo de espera agotado al consultar Gemini API", ex);
-            return respaldo(
-                    sucursal, desde, hasta, resumen, metodosPago, topProductos, stockBajo,
-                    "Gemini tardó demasiado en responder; se muestra el resumen automático."
-            );
-        } catch (IOException | RuntimeException ex) {
-            LOGGER.log(Level.WARNING, "Error al consultar Gemini API", ex);
-            return respaldo(
-                    sucursal, desde, hasta, resumen, metodosPago, topProductos, stockBajo,
-                    "No se pudo conectar con Gemini IA; se muestra el resumen automático."
-            );
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            return respaldo(
-                    sucursal, desde, hasta, resumen, metodosPago, topProductos, stockBajo,
-                    "La consulta a Gemini fue interrumpida; se muestra el resumen automático."
-            );
+        List<String> candidatos = new ArrayList<>();
+        candidatos.add(modelo);
+        for (String alt : MODELOS_RESPALDO) {
+            if (!alt.equalsIgnoreCase(modelo)) candidatos.add(alt);
         }
+
+        int ultimoStatus = 0;
+        boolean huboTimeout = false;
+        boolean huboErrorRed = false;
+
+        for (String candidato : candidatos) {
+            String endpoint = baseUrl + "/" + candidato + ":generateContent";
+            try {
+                HttpRequest solicitud = HttpRequest.newBuilder(URI.create(endpoint))
+                        .timeout(Duration.ofSeconds(14))
+                        .header("Content-Type", "application/json; charset=UTF-8")
+                        .header("x-goog-api-key", apiKey)
+                        .POST(HttpRequest.BodyPublishers.ofString(cuerpoPeticion, StandardCharsets.UTF_8))
+                        .build();
+
+                HttpResponse<String> respuesta = CLIENTE.send(solicitud, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                int status = respuesta.statusCode();
+                if (status >= 200 && status < 300) {
+                    Map<String, Object> resultadoIA = extraerRespuesta(respuesta.body(), candidato);
+                    if (resultadoIA != null) return resultadoIA;
+                    LOGGER.log(Level.WARNING, "Gemini ({0}) devolvió formato inesperado.", candidato);
+                    continue;
+                }
+
+                ultimoStatus = status;
+                LOGGER.log(Level.WARNING, "Gemini ({0}) devolvió estado HTTP {1}", new Object[]{candidato, status});
+
+                if (status == 400 || status == 401 || status == 403) {
+                    return respaldo(
+                            sucursal, desde, hasta, resumen, metodosPago, topProductos, stockBajo,
+                            "La clave o configuración de Gemini requiere revisión; se muestra el resumen calculado automáticamente."
+                    );
+                }
+                if (esReintentable(status)) {
+                    Thread.sleep(350);
+                }
+            } catch (HttpTimeoutException ex) {
+                huboTimeout = true;
+                LOGGER.log(Level.WARNING, "Tiempo de espera agotado al consultar Gemini (" + candidato + ")", ex);
+            } catch (IOException | RuntimeException ex) {
+                huboErrorRed = true;
+                LOGGER.log(Level.WARNING, "Error al consultar Gemini (" + candidato + ")", ex);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return respaldo(
+                        sucursal, desde, hasta, resumen, metodosPago, topProductos, stockBajo,
+                        "La consulta de IA fue interrumpida; se muestra el resumen calculado automáticamente."
+                );
+            }
+        }
+
+        String aviso;
+        if (ultimoStatus == 429) {
+            aviso = "Se alcanzó el límite temporal de consultas de IA; se muestra el resumen calculado automáticamente.";
+        } else if (ultimoStatus >= 500 || ultimoStatus == 404) {
+            aviso = "El servicio de IA estuvo temporalmente saturado; se muestra el resumen calculado automáticamente.";
+        } else if (huboTimeout) {
+            aviso = "El servicio de IA tardó demasiado en responder; se muestra el resumen calculado automáticamente.";
+        } else if (huboErrorRed) {
+            aviso = "No fue posible conectar con el servicio de IA; se muestra el resumen calculado automáticamente.";
+        } else {
+            aviso = "No fue posible obtener respuesta de IA en este momento; se muestra el resumen calculado automáticamente.";
+        }
+        return respaldo(sucursal, desde, hasta, resumen, metodosPago, topProductos, stockBajo, aviso);
+    }
+
+    private static boolean esReintentable(int status) {
+        return status == 429 || status == 500 || status == 502 || status == 503 || status == 504;
     }
 
     private static String construirJsonMetricas(
@@ -157,7 +191,9 @@ public final class AnalisisReportesIA {
         }
 
         JsonArrayBuilder topBuilder = Json.createArrayBuilder();
-        for (Map<String, Object> p : topProductos) {
+        int limiteTop = Math.min(8, topProductos.size());
+        for (int i = 0; i < limiteTop; i++) {
+            Map<String, Object> p = topProductos.get(i);
             topBuilder.add(Json.createObjectBuilder()
                     .add("nombre", texto(p.get("nombre")))
                     .add("cantidad", numero(p, "cantidad"))
@@ -165,7 +201,9 @@ public final class AnalisisReportesIA {
         }
 
         JsonArrayBuilder stockBuilder = Json.createArrayBuilder();
-        for (Map<String, Object> s : stockBajo) {
+        int limiteStock = Math.min(10, stockBajo.size());
+        for (int i = 0; i < limiteStock; i++) {
+            Map<String, Object> s = stockBajo.get(i);
             stockBuilder.add(Json.createObjectBuilder()
                     .add("nombre", texto(s.get("nombre")))
                     .add("stockActual", entero(s, "stockActual"))
@@ -216,7 +254,7 @@ public final class AnalisisReportesIA {
                                                 "Analiza estas métricas de Papelería Sol y genera el JSON estructurado:\n" + payloadDatos)))))
                 .add("generationConfig", Json.createObjectBuilder()
                         .add("temperature", 0.2)
-                        .add("maxOutputTokens", 900)
+                        .add("maxOutputTokens", 650)
                         .add("responseMimeType", "application/json")
                         .add("responseSchema", esquema))
                 .build().toString();
