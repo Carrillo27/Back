@@ -173,7 +173,7 @@ public final class AnalisisReportesIA {
         String endpoint = baseUrl + "/" + candidato + ":generateContent";
         try {
             HttpRequest solicitud = HttpRequest.newBuilder(URI.create(endpoint))
-                    .timeout(Duration.ofSeconds(14))
+                    .timeout(Duration.ofSeconds(35))
                     .header("Content-Type", "application/json; charset=UTF-8")
                     .header("x-goog-api-key", apiKey)
                     .POST(HttpRequest.BodyPublishers.ofString(cuerpoPeticion, StandardCharsets.UTF_8))
@@ -187,7 +187,8 @@ public final class AnalisisReportesIA {
                     res.analisis = analisis;
                     return res;
                 }
-                LOGGER.log(Level.WARNING, "Gemini ({0}) devolvió formato inesperado.", candidato);
+                LOGGER.log(Level.WARNING, "Gemini ({0}) devolvió formato inesperado: {1}",
+                        new Object[]{candidato, truncar(respuesta.body(), 240)});
                 res.status = 502;
                 return res;
             }
@@ -359,7 +360,7 @@ public final class AnalisisReportesIA {
                                                 "Analiza estas métricas de Papelería Sol y genera el JSON estructurado:\n" + payloadDatos)))))
                 .add("generationConfig", Json.createObjectBuilder()
                         .add("temperature", 0.2)
-                        .add("maxOutputTokens", 650)
+                        .add("maxOutputTokens", 2048)
                         .add("responseMimeType", "application/json")
                         .add("responseSchema", esquema))
                 .build().toString();
@@ -370,34 +371,71 @@ public final class AnalisisReportesIA {
             JsonObject raiz = reader.readObject();
             JsonArray candidatos = raiz.getJsonArray("candidates");
             if (candidatos == null || candidatos.isEmpty()) return null;
-            JsonObject content = candidatos.getJsonObject(0).getJsonObject("content");
+            JsonObject candidato0 = candidatos.getJsonObject(0);
+            String finishReason = candidato0.getString("finishReason", "");
+            JsonObject content = candidato0.getJsonObject("content");
             if (content == null) return null;
             JsonArray parts = content.getJsonArray("parts");
             if (parts == null || parts.isEmpty()) return null;
 
-            String textoJson = parts.getJsonObject(0).getString("text", "").trim();
-            if (textoJson.startsWith("```")) {
-                textoJson = textoJson.replaceFirst("^```(?:json)?\\s*", "").replaceFirst("\\s*```$", "");
+            List<String> textos = new ArrayList<>();
+            for (JsonValue v : parts) {
+                if (v.getValueType() != JsonValue.ValueType.OBJECT) continue;
+                JsonObject part = v.asJsonObject();
+                if (part.getBoolean("thought", false)) continue;
+                String t = part.getString("text", "").trim();
+                if (!t.isEmpty()) textos.add(t);
+            }
+            if (textos.isEmpty()) {
+                LOGGER.log(Level.WARNING, "Gemini ({0}) no incluyó partes de texto útil (finishReason={1}).",
+                        new Object[]{modelo, finishReason});
+                return null;
             }
 
-            try (JsonReader inner = Json.createReader(new StringReader(textoJson))) {
-                JsonObject analisis = inner.readObject();
-                String resumenEjecutivo = analisis.getString("resumenEjecutivo", "").trim();
-                List<String> focos = listaCadenas(analisis.getJsonArray("focosAtencion"));
-                List<String> recs = listaCadenas(analisis.getJsonArray("recomendaciones"));
-                if (resumenEjecutivo.isEmpty() || recs.isEmpty()) return null;
-
-                Map<String, Object> out = new LinkedHashMap<>();
-                out.put("origen", "ia");
-                out.put("modelo", modelo);
-                out.put("resumenEjecutivo", resumenEjecutivo);
-                out.put("focosAtencion", focos);
-                out.put("recomendaciones", recs);
-                out.put("aviso", "");
-                return out;
+            // Prueba primero las partes finales (donde suele venir la respuesta JSON tras pensamiento) y luego concatenadas.
+            for (int i = textos.size() - 1; i >= 0; i--) {
+                Map<String, Object> parsed = parsearJsonAnalisis(textos.get(i), modelo);
+                if (parsed != null) return parsed;
             }
+            if (textos.size() > 1) {
+                Map<String, Object> parsed = parsearJsonAnalisis(String.join("\n", textos), modelo);
+                if (parsed != null) return parsed;
+            }
+            LOGGER.log(Level.WARNING, "Gemini ({0}) devolvió texto no interpretable como análisis (finishReason={1}).",
+                    new Object[]{modelo, finishReason});
+            return null;
         } catch (RuntimeException ex) {
-            LOGGER.log(Level.WARNING, "No se pudo interpretar el JSON de Gemini", ex);
+            LOGGER.log(Level.WARNING, "No se pudo interpretar la respuesta de Gemini (" + modelo + ")", ex);
+            return null;
+        }
+    }
+
+    private static Map<String, Object> parsearJsonAnalisis(String textoJson, String modelo) {
+        String limpio = textoJson == null ? "" : textoJson.trim();
+        if (limpio.startsWith("```")) {
+            limpio = limpio.replaceFirst("^```(?:json)?\\s*", "").replaceFirst("\\s*```$", "");
+        }
+        int inicio = limpio.indexOf('{');
+        int fin = limpio.lastIndexOf('}');
+        if (inicio < 0 || fin <= inicio) return null;
+        limpio = limpio.substring(inicio, fin + 1);
+
+        try (JsonReader inner = Json.createReader(new StringReader(limpio))) {
+            JsonObject analisis = inner.readObject();
+            String resumenEjecutivo = analisis.getString("resumenEjecutivo", "").trim();
+            List<String> focos = listaCadenas(analisis.getJsonArray("focosAtencion"));
+            List<String> recs = listaCadenas(analisis.getJsonArray("recomendaciones"));
+            if (resumenEjecutivo.isEmpty() || recs.isEmpty()) return null;
+
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("origen", "ia");
+            out.put("modelo", modelo);
+            out.put("resumenEjecutivo", resumenEjecutivo);
+            out.put("focosAtencion", focos);
+            out.put("recomendaciones", recs);
+            out.put("aviso", "");
+            return out;
+        } catch (RuntimeException ex) {
             return null;
         }
     }
